@@ -1,0 +1,2 @@
+# Central server dependencies (Migrated to Django + DRF)
+-r ../backend/requirements/base.txt
