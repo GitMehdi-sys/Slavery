@@ -2,6 +2,7 @@ import time
 import logging
 from pathlib import Path
 from rest_framework import viewsets, status
+from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.decorators import action
@@ -30,6 +31,7 @@ class IngestFrameView(APIView):
     URL parameters: ?node_id=<node_id>&stream_id=<stream_id>
     Body: raw JPEG bytes.
     """
+    permission_classes = [AllowAny]
     parser_classes = [RawImageParser]
 
     @extend_schema(
@@ -59,6 +61,8 @@ class IngestDetectionsView(APIView):
     """
     Ingest detection metadata (labels, actions, bounding boxes, latencies) from edge nodes.
     """
+    permission_classes = [AllowAny]
+
     @extend_schema(request=IngestDetectionsSerializer, summary="Ingest detection metadata")
     def post(self, request):
         serializer = IngestDetectionsSerializer(data=request.data)
@@ -119,6 +123,7 @@ class DetectionLogViewSet(viewsets.ReadOnlyModelViewSet):
     Query historical human activity detections.
     Supports filtering by node_id, stream_id, action, label.
     """
+    permission_classes = [AllowAny]
     queryset = DetectionLog.objects.all()
     serializer_class = DetectionLogSerializer
     filter_backends = [DjangoFilterBackend]

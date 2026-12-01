@@ -66,6 +66,7 @@ from multiprocessing import shared_memory
 
 from .detector import Detector
 from .action_classifier import ActionClassifier
+from .face_extractor import FaceExtractor
 from .utils import now, latency_ms
 from .config import Config, get_config
 
@@ -396,9 +397,10 @@ def inference_worker(num_streams, frame_shape, shm_names,
     except Exception as e:
         log.warning(f"Affinity error: {e}")
 
-    detector    = Detector()
-    action_clf  = ActionClassifier()
-    class_names = detector.model.names
+    detector       = Detector()
+    action_clf     = ActionClassifier()
+    face_extractor = FaceExtractor()
+    class_names    = detector.model.names
 
     # 3 slots per stream: [stream_idx][slot_idx]
     shm_handles, frame_buffers = [], []
@@ -431,6 +433,7 @@ def inference_worker(num_streams, frame_shape, shm_names,
     print("[Inference] Ready — decoders can start")
 
     result_drop_count = 0
+    frame_counters    = [0] * num_streams
 
     while not stop_event.is_set():
 
@@ -470,6 +473,7 @@ def inference_worker(num_streams, frame_shape, shm_names,
             # Tracking
             boxes = classes = confs = labels = track_ids = None
             actions = {}
+            faces_by_track = {}
 
             if res.boxes is not None:
                 boxes   = res.boxes.xyxy.cpu().numpy()
@@ -488,6 +492,19 @@ def inference_worker(num_streams, frame_shape, shm_names,
                 # Detect actions for persons
                 actions = action_clf.update_frame(frame, boxes, track_ids)
 
+                # Extract face embeddings (rate-limited per track_id)
+                sid = meta["stream_id"]
+                frame_counters[sid] += 1
+                f_idx = frame_counters[sid]
+                if boxes is not None:
+                    for j, box in enumerate(boxes):
+                        tid = int(track_ids[j]) if track_ids is not None and j < len(track_ids) else j
+                        lbl = class_names[int(classes[j])] if classes is not None and j < len(classes) else "person"
+                        if lbl == "person":
+                            face_res = face_extractor.extract(frame, box.tolist(), tid, f_idx)
+                            if face_res is not None:
+                                faces_by_track[tid] = face_res
+
             # Metadata-only result message — NO frame array.
             # Pickle: ~2KB instead of ~245KB.
             msg = (
@@ -502,7 +519,8 @@ def inference_worker(num_streams, frame_shape, shm_names,
                 meta["timestamp"],
                 model_ms,
                 e2e_lat,
-                actions,  # ← Add actions
+                actions,
+                faces_by_track,
             )
 
             try:

@@ -334,7 +334,7 @@ def _run_pipeline(stream_urls: list, cfg, outer_stop: multiprocessing.Event,
 
                     (_, idx,
                      boxes, track_ids, classes, confs, labels,
-                     capture_time, model_lat, e2e_lat, actions) = msg
+                     capture_time, model_lat, e2e_lat, actions, faces_by_track) = msg
 
                     s = stats[idx]
                     s["frames"] += 1
@@ -359,16 +359,19 @@ def _run_pipeline(stream_urls: list, cfg, outer_stop: multiprocessing.Event,
 
                     det_list = []
                     if boxes is not None and labels is not None:
-                        det_list = [
-                            {
-                                "label":    labels[j] if j < len(labels) else "?",
-                                "action":   actions.get(track_ids[j] if track_ids is not None else j, "unknown") if actions else "unknown",
-                                "conf":     float(confs[j]) if confs is not None else 0.0,
-                                "track_id": int(track_ids[j]) if track_ids is not None else -1,
-                                "box":      [float(x) for x in boxes[j]],
-                            }
-                            for j in range(len(boxes))
-                        ]
+                        for j in range(len(boxes)):
+                            tid = int(track_ids[j]) if track_ids is not None else -1
+                            face_info = faces_by_track.get(tid) if faces_by_track else None
+                            det_list.append({
+                                "label":          labels[j] if j < len(labels) else "?",
+                                "action":         actions.get(tid if tid != -1 else j, "unknown") if actions else "unknown",
+                                "conf":           float(confs[j]) if confs is not None else 0.0,
+                                "track_id":       tid,
+                                "box":            [float(x) for x in boxes[j]],
+                                "face_detected":  face_info is not None,
+                                "face_embedding": face_info["embedding"] if face_info else None,
+                                "snapshot_base64": face_info["face_crop_b64"] if face_info else "",
+                            })
 
                     reporter_msg = {
                         "stream_id":  idx,

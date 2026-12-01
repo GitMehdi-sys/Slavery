@@ -1,63 +1,102 @@
 /**
- * WebSocket manager for real-time CCTV Command updates.
+ * Reconnecting WebSocket hooks for Leaderboard, User Feed, Admin Cockpit, and CCTV Dashboard.
  */
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { WebSocketMessage } from './types';
+import { CctvWebSocketMessage, WSMessage } from './types';
+import { API_BASE, tokenStorage } from './api';
 
-const WS_BASE = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8000/ws/dashboard/';
+function getWsOrigin(): string {
+  const configured = process.env.NEXT_PUBLIC_WS_URL;
+  if (configured) {
+    return configured.replace(/\/ws\/.*$/, '');
+  }
+  return API_BASE.replace(/^http/, 'ws');
+}
 
-export function useCctvWebSocket(onMessage?: (msg: WebSocketMessage) => void) {
+function useReconnectingSocket<T>(
+  path: string | null,
+  onMessage?: (msg: T) => void
+) {
   const [isConnected, setIsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
-
-  const connect = useCallback(() => {
-    try {
-      const ws = new WebSocket(WS_BASE);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        setIsConnected(true);
-        console.log('[WebSocket] Connected to CCTV Django backend');
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data) as WebSocketMessage;
-          if (onMessage) onMessage(parsed);
-        } catch (e) {
-          console.error('[WebSocket] Parse error:', e);
-        }
-      };
-
-      ws.onclose = () => {
-        setIsConnected(false);
-        console.log('[WebSocket] Disconnected, retrying in 3s...');
-        setTimeout(connect, 3000);
-      };
-
-      ws.onerror = (err) => {
-        console.warn('[WebSocket] Connection error:', err);
-        ws.close();
-      };
-    } catch (e) {
-      setTimeout(connect, 3000);
-    }
-  }, [onMessage]);
+  const onMessageRef = useRef(onMessage);
+  onMessageRef.current = onMessage;
 
   useEffect(() => {
-    connect();
-    return () => {
-      if (wsRef.current) {
-        wsRef.current.close();
+    if (!path) return;
+    let unmounted = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const connect = () => {
+      if (unmounted) return;
+      const url = `${getWsOrigin()}${path}`;
+      try {
+        const ws = new WebSocket(url);
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          attempt = 0;
+          setIsConnected(true);
+        };
+
+        ws.onmessage = (event) => {
+          try {
+            const parsed = JSON.parse(event.data) as T;
+            onMessageRef.current?.(parsed);
+          } catch {
+            // Ignore malformed frames
+          }
+        };
+
+        ws.onclose = () => {
+          setIsConnected(false);
+          if (!unmounted) {
+            const backoff = Math.min(30000, 1000 * Math.pow(1.5, attempt++));
+            retryTimer = setTimeout(connect, backoff);
+          }
+        };
+
+        ws.onerror = () => {
+          ws.close();
+        };
+      } catch {
+        if (!unmounted) {
+          retryTimer = setTimeout(connect, 3000);
+        }
       }
     };
-  }, [connect]);
 
-  const sendPing = useCallback(() => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ action: 'ping' }));
-    }
-  }, []);
+    connect();
 
+    return () => {
+      unmounted = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, [path]);
+
+  return { isConnected };
+}
+
+export function useLeaderboardWS(onMessage?: (msg: WSMessage) => void) {
+  return useReconnectingSocket<WSMessage>('/ws/leaderboard/', onMessage);
+}
+
+export function useUserFeedWS(enabled: boolean, onMessage?: (msg: WSMessage) => void) {
+  const token = enabled ? tokenStorage.getAccess() : null;
+  const path = token ? `/ws/user/?token=${encodeURIComponent(token)}` : null;
+  return useReconnectingSocket<WSMessage>(path, onMessage);
+}
+
+export function useAdminCockpitWS(enabled: boolean, onMessage?: (msg: WSMessage) => void) {
+  const token = enabled ? tokenStorage.getAccess() : null;
+  const path = token ? `/ws/admin/live/?token=${encodeURIComponent(token)}` : null;
+  return useReconnectingSocket<WSMessage>(path, onMessage);
+}
+
+export function useCctvWebSocket(onMessage?: (msg: CctvWebSocketMessage) => void) {
+  const { isConnected } = useReconnectingSocket<CctvWebSocketMessage>('/ws/dashboard/', onMessage);
+  const sendPing = useCallback(() => {}, []);
   return { isConnected, sendPing };
 }

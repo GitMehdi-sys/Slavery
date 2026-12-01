@@ -1,4 +1,8 @@
-﻿import time
+import hashlib
+import hmac
+import json
+import os
+import time
 import queue
 import logging
 import socket
@@ -212,13 +216,51 @@ def _ingest(session, base, node_id, latest_frames, latest_detections, stats_dict
 
     for stream_id in latest_detections:
         s = stats_dict.get(stream_id, {})
+        dets = latest_detections.get(stream_id, [])
         payload = {
             "node_id":    node_id,
             "stream_id":  stream_id,
-            "detections": latest_detections.get(stream_id, []),
+            "detections": dets,
             "fps":        round(s.get("live_fps",      0.0), 1),
             "model_ms":   round(s.get("last_model_ms", 0.0), 1),
             "e2e_ms":     round(s.get("last_e2e_ms",   0.0), 1),
             "timestamp":  time.time(),
         }
         _post(session, f"{base}/ingest/detections", payload)
+
+        # Dispatch HMAC-signed batch karma/identity events if any face or action detected
+        batch_events = [
+            {
+                "stream_id": stream_id,
+                "track_id": d.get("track_id", -1),
+                "label": d.get("label", "person"),
+                "action_detected": d.get("action", "unknown"),
+                "confidence": d.get("conf", 0.0),
+                "face_detected": bool(d.get("face_detected", False)),
+                "face_embedding": d.get("face_embedding"),
+                "bbox": d.get("box", []),
+                "snapshot_base64": d.get("snapshot_base64", ""),
+            }
+            for d in dets
+            if d.get("face_detected") or (d.get("action") and d.get("action") != "unknown")
+        ]
+        if batch_events and session is not None:
+            batch_body = json.dumps({
+                "node_id": node_id,
+                "timestamp": time.time(),
+                "events": batch_events,
+            }).encode("utf-8")
+            secret = os.environ.get("NODE_HMAC_SECRET", "slavery-dev-node-hmac-secret").encode("utf-8")
+            sig = hmac.new(secret, batch_body, hashlib.sha256).hexdigest()
+            try:
+                session.post(
+                    f"{base}/api/v1/nodes/events/batch/",
+                    data=batch_body,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Node-Signature": sig,
+                    },
+                    timeout=3.0,
+                )
+            except Exception as e:
+                log.debug(f"Batch event ingest failed: {e}")

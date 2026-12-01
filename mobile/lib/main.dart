@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'core/api/api_client.dart';
 import 'core/models/edge_node.dart';
 import 'core/models/alert_model.dart';
-import 'core/models/stream_model.dart';
+import 'features/auth/auth_provider.dart';
+import 'features/auth/login_screen.dart';
+import 'features/profile/profile_screen.dart';
+import 'features/notifications/alert_inbox_screen.dart';
 
 void main() {
   runApp(const CctvCommandApp());
@@ -44,6 +47,7 @@ class MainCommandScreen extends StatefulWidget {
 class _MainCommandScreenState extends State<MainCommandScreen> {
   int _currentIndex = 0;
   final ApiClient _api = ApiClient();
+  final AuthProvider _authProvider = AuthProvider();
   Timer? _timer;
 
   List<EdgeNode> _nodes = [];
@@ -55,6 +59,7 @@ class _MainCommandScreenState extends State<MainCommandScreen> {
   @override
   void initState() {
     super.initState();
+    _authProvider.refreshSession();
     _fetchData();
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => _fetchData());
   }
@@ -62,6 +67,7 @@ class _MainCommandScreenState extends State<MainCommandScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _authProvider.wsClient.dispose();
     super.dispose();
   }
 
@@ -93,6 +99,33 @@ class _MainCommandScreenState extends State<MainCommandScreen> {
       _buildStreamsTab(),
       _buildNodesTab(),
       _buildAlertsTab(),
+      AnimatedBuilder(
+        animation: _authProvider,
+        builder: (_, __) => _authProvider.currentUser == null
+            ? Center(
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.login),
+                  label: const Text('Sign In / Register Citizen'),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LoginScreen(
+                          authProvider: _authProvider,
+                          onAuthenticated: () => Navigator.of(context).pop(),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              )
+            : ProfileScreen(authProvider: _authProvider),
+      ),
+      AnimatedBuilder(
+        animation: _authProvider,
+        builder: (_, __) => _authProvider.currentUser == null
+            ? const Center(child: Text('Sign in to view your Karma Inbox'))
+            : AlertInboxScreen(authProvider: _authProvider),
+      ),
     ];
 
     return Scaffold(
@@ -159,6 +192,8 @@ class _MainCommandScreenState extends State<MainCommandScreen> {
             ),
             label: 'Alerts',
           ),
+          const BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Karma'),
+          const BottomNavigationBarItem(icon: Icon(Icons.inbox), label: 'Inbox'),
         ],
       ),
     );
@@ -257,7 +292,7 @@ class _MainCommandScreenState extends State<MainCommandScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 color: Colors.black26,
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.between,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       streamName,
@@ -328,7 +363,7 @@ class _MainCommandScreenState extends State<MainCommandScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.between,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(node.nodeId, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                     Container(
@@ -438,7 +473,7 @@ class _MainCommandScreenState extends State<MainCommandScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.between,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(alert.title, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13)),
                                 Text(alert.time, style: const TextStyle(fontSize: 10, color: Colors.grey)),

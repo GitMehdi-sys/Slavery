@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AuthProvider } from "@/lib/auth-context";
 
 export const metadata: Metadata = {
-  title: "CCTV Command Center | Distributed HAR System",
-  description: "Real-Time Distributed Human Activity Recognition CCTV Monitoring Dashboard",
+  title: "SLAVERY // Gamified Karma CCTV Grid",
+  description: "Real-Time Gamified Karma & Distributed Human Activity Recognition Surveillance Platform",
 };
 
 export default function RootLayout({
@@ -14,7 +15,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className="bg-background text-gray-200 antialiased min-h-screen">
-        {children}
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

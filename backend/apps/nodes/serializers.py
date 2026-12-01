@@ -1,12 +1,13 @@
 from rest_framework import serializers
 from .models import EdgeNode
 
+
 class EdgeNodeSerializer(serializers.ModelSerializer):
     class Meta:
         model = EdgeNode
         fields = [
             'id', 'node_id', 'hostname', 'cpu_cores', 'physical_cores',
-            'ram_gb', 'max_streams', 'platform', 'status',
+            'ram_gb', 'max_streams', 'platform', 'status', 'is_active',
             'cpu_pct', 'ram_pct', 'stream_count', 'avg_fps',
             'last_seen', 'registered_at', 'updated_at'
         ]

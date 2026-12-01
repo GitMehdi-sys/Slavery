@@ -2,6 +2,7 @@ import time
 import logging
 from django.http import StreamingHttpResponse, Http404
 from rest_framework import viewsets, status
+from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
@@ -24,6 +25,7 @@ class StreamViewSet(viewsets.ModelViewSet):
     """
     CRUD ViewSet for streams. Used by Next.js and Flutter dashboards.
     """
+    permission_classes = [AllowAny]
     queryset = Stream.objects.all()
     serializer_class = StreamSerializer
 
@@ -33,6 +35,8 @@ class AddStreamView(APIView):
     Add a new video stream/URL to the monitoring pool.
     Auto-assigns to an available edge node with spare capacity.
     """
+    permission_classes = [AllowAny]
+
     @extend_schema(request=AddStreamSerializer, summary="Add stream to pool")
     def post(self, request):
         serializer = AddStreamSerializer(data=request.data)
@@ -81,6 +85,8 @@ class RemoveStreamView(APIView):
     """
     Remove a stream from the monitoring pool.
     """
+    permission_classes = [AllowAny]
+
     @extend_schema(request=RemoveStreamSerializer, summary="Remove stream from pool")
     def post(self, request):
         serializer = RemoveStreamSerializer(data=request.data)
@@ -125,6 +131,8 @@ class AssignStreamView(APIView):
     """
     Manually assign a stream to a specific edge node.
     """
+    permission_classes = [AllowAny]
+
     @extend_schema(request=AssignStreamSerializer, summary="Assign stream to edge node")
     def post(self, request):
         serializer = AssignStreamSerializer(data=request.data)

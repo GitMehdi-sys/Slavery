@@ -1,6 +1,7 @@
 import time
 from pathlib import Path
 from django.http import HttpResponse, JsonResponse
+from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
@@ -10,8 +11,10 @@ from apps.core import state
 class StatsView(APIView):
     """
     Get aggregated system statistics.
-    Primary polling/initial-load endpoint for Next.js, Flutter, and web dashboard.
+    Primary polling/initial-load endpoint for React, Flutter, and web dashboard.
     """
+    permission_classes = [AllowAny]
+
     @extend_schema(summary="Get real-time system metrics and stats")
     def get(self, request):
         with state._lock:
@@ -30,6 +33,8 @@ class RootInfoView(APIView):
     """
     Root discovery endpoint.
     """
+    permission_classes = [AllowAny]
+
     @extend_schema(summary="API Root & Status")
     def get(self, request):
         return Response({

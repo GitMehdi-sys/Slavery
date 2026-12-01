@@ -1,61 +1,140 @@
-version: '3.8'
+version: '3.9'
 
 services:
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: cctv_har_backend
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: slavery_postgres
     restart: unless-stopped
-    ports:
-      - "8000:8000"
     environment:
-      - DJANGO_SETTINGS_MODULE=config.settings.production
-      - DJANGO_SECRET_KEY=django-insecure-cctv-distributed-prod-secret-key-2026
-      - DATABASE_URL=postgresql://har_user:har_password@db:5432/har_db
-      - REDIS_URL=redis://redis:6379/0
-      - ALLOWED_HOSTS=*
-    depends_on:
-      - db
-      - redis
+      POSTGRES_DB: ${DB_NAME:-slavery_db}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres_secret_password}
     volumes:
-      - backend_media:/app/media
-      - backend_recordings:/app/recordings
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
 
   redis:
     image: redis:7-alpine
-    container_name: cctv_har_redis
+    container_name: slavery_redis
     restart: unless-stopped
     ports:
       - "6379:6379"
 
-  db:
-    image: postgres:16-alpine
-    container_name: cctv_har_db
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: slavery_backend
     restart: unless-stopped
+    command: daphne -b 0.0.0.0 -p 8000 config.asgi:application
     environment:
-      POSTGRES_DB: har_db
-      POSTGRES_USER: har_user
-      POSTGRES_PASSWORD: har_password
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-slavery-prod-secret-key-2026}
+      DB_NAME: ${DB_NAME:-slavery_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres_secret_password}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      REDIS_URL: redis://redis:6379/0
+      NODE_HMAC_SECRET: ${NODE_HMAC_SECRET:-slavery-dev-node-hmac-secret}
+      USE_S3_STORAGE: ${USE_S3_STORAGE:-True}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-slavery-snapshots}
+      S3_ENDPOINT: http://minio:9000
+      ALLOWED_HOSTS: "*"
+    depends_on:
+      - postgres
+      - redis
+      - minio
     ports:
-      - "5432:5432"
+      - "8000:8000"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - ./backend:/app
+      - backend_media:/app/media
+      - backend_recordings:/app/recordings
+
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: slavery_celery_worker
+    restart: unless-stopped
+    command: celery -A config worker -l info -c 4
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-slavery-prod-secret-key-2026}
+      DB_NAME: ${DB_NAME:-slavery_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres_secret_password}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      REDIS_URL: redis://redis:6379/0
+      NODE_HMAC_SECRET: ${NODE_HMAC_SECRET:-slavery-dev-node-hmac-secret}
+      USE_S3_STORAGE: ${USE_S3_STORAGE:-True}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-slavery-snapshots}
+      S3_ENDPOINT: http://minio:9000
+    depends_on:
+      - postgres
+      - redis
+      - minio
+    volumes:
+      - ./backend:/app
+
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: slavery_celery_beat
+    restart: unless-stopped
+    command: celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-slavery-prod-secret-key-2026}
+      DB_NAME: ${DB_NAME:-slavery_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres_secret_password}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./backend:/app
 
   frontend:
     build:
       context: ./frontend
-    container_name: cctv_har_frontend
+    container_name: slavery_frontend
     restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
-      - NEXT_PUBLIC_WS_URL=ws://localhost:8000/ws/dashboard/
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8000}
     depends_on:
       - backend
 
+  minio:
+    image: minio/minio
+    container_name: slavery_minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+
 volumes:
   postgres_data:
+  minio_data:
   backend_media:
   backend_recordings:
