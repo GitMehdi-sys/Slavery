@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Scale, Clock, Repeat } from 'lucide-react';
+import { Scale, Clock, Repeat, ShieldCheck } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { KarmaDelta } from '@/components/KarmaDelta';
 import { karmaApi } from '@/lib/api';
@@ -10,6 +10,15 @@ import type { ScoringRule } from '@/lib/types';
 export default function RulesPage() {
   const [rules, setRules] = useState<ScoringRule[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const playerRules = [
+    { title: 'Play fairly', detail: 'Do not fake check-ins, tamper with cameras, or exploit scoring to gain points.' },
+    { title: 'Respect people and property', detail: 'No harassment, threats, fighting, stealing, or damaging another player’s belongings or game equipment.' },
+    { title: 'Leave shared spaces clean', detail: 'Put rubbish in the proper bins and leave shared areas ready for the next players.' },
+    { title: 'Keep to the schedule', detail: 'Arrive for scheduled game activities. Punctuality uses the published schedule and a check-in event, never a camera estimate.' },
+    { title: 'Keep shared routes safe', detail: 'Follow posted safety instructions and keep exits and accessible routes clear.' },
+    { title: 'Help when you can', detail: 'Cooperate, assist other players, and treat shared property with care.' },
+  ];
 
   useEffect(() => {
     karmaApi
@@ -26,25 +35,35 @@ export default function RulesPage() {
         <div className="border border-[#1e2d3d] bg-[#111820] rounded-xl p-6">
           <div className="flex items-center gap-2 text-[#00d4ff] font-mono text-xs uppercase tracking-widest">
             <Scale className="w-4 h-4" />
-            <span>Public Code of Conduct</span>
+            <span>Player Rules</span>
           </div>
           <h1 className="text-2xl font-mono font-black text-white mt-1">
-            PLACE CODE OF CONDUCT
+            GAME RULEBOOK
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Shared expectations for this place. Camera based scoring only applies to configured events and may need human review.
+            In-game expectations for fair play, shared spaces, and scoring. Karma is a game score; it must not determine anyone’s real-world rights, work, or access to services.
           </p>
           <ul className="mt-4 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
-            <li className="rounded-lg border border-[#1e2d3d] bg-[#0b1117] px-4 py-3">Respect posted schedules and arrive on time.</li>
-            <li className="rounded-lg border border-[#1e2d3d] bg-[#0b1117] px-4 py-3">Put rubbish in the proper bins; leave shared spaces clean.</li>
-            <li className="rounded-lg border border-[#1e2d3d] bg-[#0b1117] px-4 py-3">Treat other people and their belongings with respect.</li>
-            <li className="rounded-lg border border-[#1e2d3d] bg-[#0b1117] px-4 py-3">Follow posted safety instructions and keep shared routes clear.</li>
+            {playerRules.map((rule, index) => (
+              <li key={rule.title} className="rounded-lg border border-[#1e2d3d] bg-[#0b1117] px-4 py-3">
+                <span className="font-mono text-[10px] text-[#00d4ff]">RULE {String(index + 1).padStart(2, '0')}</span>
+                <h2 className="mt-1 text-sm font-bold text-white">{rule.title}</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">{rule.detail}</p>
+              </li>
+            ))}
           </ul>
-          <p className="text-[11px] text-slate-500 mt-3">
-            Punctuality, respect, and litter disposal are not currently recognized reliably by the vision model. They are conduct expectations, not automated findings.
-          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="flex gap-2 rounded-lg border border-[#1e2d3d] bg-[#0b1117] p-3 text-xs text-slate-400">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#00d4ff]" />
+              <p><strong className="text-slate-200">How scoring works:</strong> positive actions and schedule check-ins can earn game points. Punctuality comes from attendance records joined to a schedule, not video.</p>
+            </div>
+            <div className="flex gap-2 rounded-lg border border-[#1e2d3d] bg-[#0b1117] p-3 text-xs text-slate-400">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              <p><strong className="text-slate-200">Review and appeal:</strong> disputed or negative event scores need moderator review. Players can appeal a decision; camera predictions alone are not proof.</p>
+            </div>
+          </div>
           <h2 className="text-sm font-mono font-bold text-white uppercase tracking-wider mt-6">
-            Active scoring rules
+            Active in-game scoring rules
           </h2>
         </div>
 
