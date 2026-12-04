@@ -9,6 +9,11 @@ import socket
 import psutil
 import cv2
 import platform
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[1] / '.env', override=False)
 
 try:
     import requests
@@ -42,9 +47,22 @@ def _base_url(cfg):
     return f"http://{cfg.central.host}:{cfg.central.port}"
 
 
+def _signed_headers(method, url, body=b''):
+    timestamp = str(int(time.time()))
+    secret = os.environ.get('NODE_HMAC_SECRET', 'slavery-dev-node-hmac-secret').encode('utf-8')
+    parsed = urlsplit(url)
+    path = parsed.path + (f'?{parsed.query}' if parsed.query else '')
+    message = b'\n'.join([timestamp.encode(), method.upper().encode(), path.encode(), body])
+    signature = hmac.new(secret, message, hashlib.sha256).hexdigest()
+    return {'X-Node-Timestamp': timestamp, 'X-Node-Signature': signature}
+
+
 def _post(session, url, payload, timeout=3.0):
     try:
-        r = session.post(url, json=payload, timeout=timeout)
+        body = json.dumps(payload, separators=(',', ':')).encode('utf-8')
+        headers = _signed_headers('POST', url, body)
+        headers['Content-Type'] = 'application/json'
+        r = session.post(url, data=body, headers=headers, timeout=timeout)
         r.raise_for_status()
         return r.json()
     except Exception as e:
@@ -54,7 +72,7 @@ def _post(session, url, payload, timeout=3.0):
 
 def _get(session, url, timeout=3.0):
     try:
-        r = session.get(url, timeout=timeout)
+        r = session.get(url, headers=_signed_headers('GET', url), timeout=timeout)
         r.raise_for_status()
         return r.json()
     except Exception as e:
@@ -64,11 +82,29 @@ def _get(session, url, timeout=3.0):
 
 def _post_bytes(session, url, data, headers, timeout=3.0):
     try:
-        r = session.post(url, data=data, headers=headers, timeout=timeout)
+        signed_headers = dict(headers)
+        signed_headers.update(_signed_headers('POST', url, data))
+        r = session.post(url, data=data, headers=signed_headers, timeout=timeout)
         return r.status_code == 200
     except Exception as e:
         log.debug(f"POST bytes {url} failed: {e}")
         return False
+
+
+def _upload_evidence_clip(session, base, node_id, clip_bytes, content_type='video/mp4', timeout=10.0):
+    """Upload a short private clip; attach the returned opaque key to a temporal event."""
+    if session is None or not clip_bytes:
+        return None
+    url = f"{base}/api/v1/nodes/{quote(str(node_id), safe='')}/evidence/"
+    headers = {'Content-Type': content_type}
+    headers.update(_signed_headers('POST', url, clip_bytes))
+    try:
+        response = session.post(url, data=clip_bytes, headers=headers, timeout=timeout)
+        response.raise_for_status()
+        return response.json().get('evidence_clip_key')
+    except Exception as exc:
+        log.warning(f"Private evidence upload failed: {exc}")
+        return None
 
 
 def reporter_worker(stop_event, reporter_q, assign_q, cfg_dict=None):
@@ -240,6 +276,10 @@ def _ingest(session, base, node_id, latest_frames, latest_detections, stats_dict
                 "face_embedding": d.get("face_embedding"),
                 "bbox": d.get("box", []),
                 "snapshot_base64": d.get("snapshot_base64", ""),
+                **{key: d[key] for key in (
+                    "event_id", "event_start", "event_end", "object_tracks",
+                    "temporal_model", "evidence_clip_key",
+                ) if d.get(key) is not None},
             }
             for d in dets
             if d.get("face_detected") or (d.get("action") and d.get("action") != "unknown")
@@ -249,16 +289,14 @@ def _ingest(session, base, node_id, latest_frames, latest_detections, stats_dict
                 "node_id": node_id,
                 "timestamp": time.time(),
                 "events": batch_events,
-            }).encode("utf-8")
-            secret = os.environ.get("NODE_HMAC_SECRET", "slavery-dev-node-hmac-secret").encode("utf-8")
-            sig = hmac.new(secret, batch_body, hashlib.sha256).hexdigest()
+            }, default=str).encode("utf-8")
+            signed_headers = _signed_headers('POST', f"{base}/api/v1/nodes/events/batch/", batch_body)
             try:
                 session.post(
                     f"{base}/api/v1/nodes/events/batch/",
                     data=batch_body,
-                    headers={
+                    headers={**signed_headers,
                         "Content-Type": "application/json",
-                        "X-Node-Signature": sig,
                     },
                     timeout=3.0,
                 )

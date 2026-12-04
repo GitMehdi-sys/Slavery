@@ -1,7 +1,7 @@
 import logging
 from django.db.models import Q
 from rest_framework import viewsets, status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
@@ -9,20 +9,26 @@ from drf_spectacular.utils import extend_schema
 from .models import AlertLog
 from .serializers import AlertLogSerializer, AlertItemSerializer
 from apps.core import state
+from apps.core.permissions import IsSuperAdmin
 
 log = logging.getLogger("cctv.alerts")
 
 
 class AlertViewSet(viewsets.ReadOnlyModelViewSet):
     """Query historical and active alerts."""
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     queryset = AlertLog.objects.all()
     serializer_class = AlertLogSerializer
+
+    def get_queryset(self):
+        if getattr(self.request.user, 'is_superadmin', False):
+            return AlertLog.objects.all()
+        return AlertLog.objects.filter(is_broadcast=True)
 
 
 class LiveAlertsView(APIView):
     """Get live active alerts list (latest 100, reversed: newest first)."""
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     @extend_schema(responses={200: AlertItemSerializer(many=True)}, summary="Get live alerts")
     def get(self, request):
@@ -33,7 +39,7 @@ class LiveAlertsView(APIView):
 
 class ClearAlertsView(APIView):
     """Clear all live alerts."""
-    permission_classes = [AllowAny]
+    permission_classes = [IsSuperAdmin]
 
     @extend_schema(summary="Clear all alerts")
     def post(self, request):

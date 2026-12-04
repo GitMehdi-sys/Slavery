@@ -37,7 +37,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       REDIS_URL: redis://redis:6379/0
-      NODE_HMAC_SECRET: ${NODE_HMAC_SECRET:-slavery-dev-node-hmac-secret}
+      NODE_HMAC_SECRET: ${NODE_HMAC_SECRET:?Set NODE_HMAC_SECRET to a unique random value of at least 32 characters}
       USE_S3_STORAGE: ${USE_S3_STORAGE:-True}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
@@ -71,7 +71,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       REDIS_URL: redis://redis:6379/0
-      NODE_HMAC_SECRET: ${NODE_HMAC_SECRET:-slavery-dev-node-hmac-secret}
+      NODE_HMAC_SECRET: ${NODE_HMAC_SECRET:?Set NODE_HMAC_SECRET to a unique random value of at least 32 characters}
       USE_S3_STORAGE: ${USE_S3_STORAGE:-True}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}

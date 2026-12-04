@@ -7,6 +7,21 @@ import { useAdminCockpitWS } from '@/lib/websocket';
 import { useAuth } from '@/lib/auth-context';
 import type { DashboardStats, EdgeNode, NodeHealthPayload, WSMessage } from '@/lib/types';
 
+function SecureMjpeg({ nodeId, streamId, name, className }: { nodeId: string; streamId: number; name: string; className: string }) {
+  const [feedUrl, setFeedUrl] = useState('');
+  useEffect(() => {
+    let active = true;
+    setFeedUrl('');
+    cctvApi.getFeedToken(nodeId, streamId).then(({ token }) => {
+      if (active) setFeedUrl(`${cctvApi.getMjpegUrl(nodeId, streamId)}?token=${encodeURIComponent(token)}`);
+    }).catch(() => setFeedUrl(''));
+    return () => { active = false; };
+  }, [nodeId, streamId]);
+  return feedUrl
+    ? <img src={feedUrl} alt={name} className={className} />
+    : <div className="text-xs text-slate-500">Sign in to view this camera</div>;
+}
+
 export default function LiveCameraGridPage() {
   const { isSuperAdmin } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -100,7 +115,7 @@ export default function LiveCameraGridPage() {
             type="text"
             value={newStreamUrl}
             onChange={(e) => setNewStreamUrl(e.target.value)}
-            placeholder="RTSP URL or video path (e.g. src/videos/cctv1.mp4)"
+            placeholder="RTSP URL or authorized local video path"
             className="flex-1 bg-[#0d1117] border border-[#1e2d3d] rounded px-3 py-2 text-slate-100"
           />
           <button
@@ -211,11 +226,7 @@ export default function LiveCameraGridPage() {
                 </div>
               </div>
               <div className="bg-black aspect-video flex items-center justify-center">
-                <img
-                  src={cctvApi.getMjpegUrl(s.node_id, s.stream_id)}
-                  alt={s.stream_name}
-                  className="w-full h-full object-contain"
-                />
+                <SecureMjpeg nodeId={s.node_id} streamId={s.stream_id} name={s.stream_name} className="w-full h-full object-contain" />
               </div>
               <div className="px-4 py-2 flex items-center justify-between text-[11px] font-mono text-slate-400">
                 <span>Model: {s.model_ms.toFixed(1)}ms</span>
@@ -246,11 +257,7 @@ export default function LiveCameraGridPage() {
             </button>
           </div>
           <div className="flex-1 flex items-center justify-center">
-            <img
-              src={cctvApi.getMjpegUrl(fullscreenFeed.nodeId, fullscreenFeed.streamId)}
-              alt={fullscreenFeed.name}
-              className="max-h-full max-w-full object-contain"
-            />
+            <SecureMjpeg nodeId={fullscreenFeed.nodeId} streamId={fullscreenFeed.streamId} name={fullscreenFeed.name} className="max-h-full max-w-full object-contain" />
           </div>
         </div>
       )}

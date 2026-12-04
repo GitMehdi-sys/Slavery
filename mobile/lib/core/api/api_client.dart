@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../secure_storage.dart';
 import '../models/edge_node.dart';
 import '../models/alert_model.dart';
 import '../models/stream_model.dart';
@@ -14,11 +15,20 @@ class ApiClient {
       headers: {'Accept': 'application/json'},
     ),
   );
+  final SecureTokenStorage _storage = SecureTokenStorage();
+  final Map<String, String> _feedUrls = {};
 
   ApiClient({String? customBaseUrl}) {
     if (customBaseUrl != null) {
       baseUrl = customBaseUrl;
     }
+    _dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) async {
+      final token = await _storage.getAccessToken();
+      if (token != null && token.isNotEmpty) {
+        options.headers['Authorization'] = 'Bearer $token';
+      }
+      handler.next(options);
+    }));
   }
 
   // Fetch full system stats
@@ -62,5 +72,15 @@ class ApiClient {
   // Helper for MJPEG stream URL
   static String getMjpegUrl(String nodeId, int streamId) {
     return '$baseUrl/api/v1/streams/$nodeId/$streamId/mjpeg/';
+  }
+
+  Future<String> getMjpegFeedUrl(String nodeId, int streamId) async {
+    final key = '$nodeId:$streamId';
+    if (_feedUrls.containsKey(key)) return _feedUrls[key]!;
+    final response = await _dio.post('$baseUrl/api/v1/streams/$nodeId/$streamId/feed-token/');
+    final token = response.data['token'] as String;
+    final url = '${getMjpegUrl(nodeId, streamId)}?token=${Uri.encodeQueryComponent(token)}';
+    _feedUrls[key] = url;
+    return url;
   }
 }

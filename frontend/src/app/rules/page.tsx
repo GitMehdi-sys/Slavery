@@ -29,11 +29,23 @@ export default function RulesPage() {
             <span>Public Code of Conduct</span>
           </div>
           <h1 className="text-2xl font-mono font-black text-white mt-1">
-            AUTOMATED KARMA SCORING RULES
+            PLACE CODE OF CONDUCT
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            All edge CCTV cameras evaluate these active rules in real time with cooldown and daily-cap fairness guards.
+            Shared expectations for this place. Camera based scoring only applies to configured events and may need human review.
           </p>
+          <ul className="mt-4 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+            <li className="rounded-lg border border-[#1e2d3d] bg-[#0b1117] px-4 py-3">Respect posted schedules and arrive on time.</li>
+            <li className="rounded-lg border border-[#1e2d3d] bg-[#0b1117] px-4 py-3">Put rubbish in the proper bins; leave shared spaces clean.</li>
+            <li className="rounded-lg border border-[#1e2d3d] bg-[#0b1117] px-4 py-3">Treat other people and their belongings with respect.</li>
+            <li className="rounded-lg border border-[#1e2d3d] bg-[#0b1117] px-4 py-3">Follow posted safety instructions and keep shared routes clear.</li>
+          </ul>
+          <p className="text-[11px] text-slate-500 mt-3">
+            Punctuality, respect, and litter disposal are not currently recognized reliably by the vision model. They are conduct expectations, not automated findings.
+          </p>
+          <h2 className="text-sm font-mono font-bold text-white uppercase tracking-wider mt-6">
+            Active scoring rules
+          </h2>
         </div>
 
         {loading ? (

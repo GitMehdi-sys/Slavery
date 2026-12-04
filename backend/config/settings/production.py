@@ -9,6 +9,10 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or os.environ.get('SECRET_KEY')
 if not SECRET_KEY:
     raise ValueError("DJANGO_SECRET_KEY must be set in production")
 
+NODE_HMAC_SECRET = os.environ.get('NODE_HMAC_SECRET')
+if not NODE_HMAC_SECRET or len(NODE_HMAC_SECRET) < 32 or NODE_HMAC_SECRET == 'slavery-dev-node-hmac-secret':
+    raise ValueError('NODE_HMAC_SECRET must be a unique secret of at least 32 characters in production')
+
 ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '*').split(',')
 
 # Production PostgreSQL Database

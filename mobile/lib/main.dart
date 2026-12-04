@@ -316,18 +316,14 @@ class _MainCommandScreenState extends State<MainCommandScreen> {
                 height: 180,
                 color: Colors.black,
                 child: Center(
-                  child: Image.network(
-                    ApiClient.getMjpegUrl(nodeId, streamId),
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    errorBuilder: (_, __, ___) => const Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.videocam_off, color: Colors.grey, size: 36),
-                        SizedBox(height: 6),
-                        Text('Stream feed unavailable', style: TextStyle(color: Colors.grey, fontSize: 11)),
-                      ],
-                    ),
+                  child: FutureBuilder<String>(
+                    future: _api.getMjpegFeedUrl(nodeId, streamId),
+                    builder: (context, snapshot) => snapshot.hasData
+                        ? Image.network(
+                            snapshot.data!, fit: BoxFit.cover, width: double.infinity,
+                            errorBuilder: (_, __, ___) => const Text('Stream feed unavailable', style: TextStyle(color: Colors.grey, fontSize: 11)),
+                          )
+                        : const Text('Authorizing camera feed…', style: TextStyle(color: Colors.grey, fontSize: 11)),
                   ),
                 ),
               ),

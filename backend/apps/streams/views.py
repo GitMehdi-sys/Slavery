@@ -1,33 +1,46 @@
 import time
 import logging
-from django.http import StreamingHttpResponse, Http404
+from django.core import signing
+from django.http import StreamingHttpResponse
 from rest_framework import viewsets, status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from rest_framework.decorators import api_view, permission_classes
 from drf_spectacular.utils import extend_schema
 
-from .models import Stream, StreamStats
+from .models import Stream
 from .serializers import (
     StreamSerializer,
-    StreamStatsSerializer,
     AddStreamSerializer,
     RemoveStreamSerializer,
     AssignStreamSerializer,
 )
 from apps.nodes.models import EdgeNode
 from apps.core import state
+from apps.core.permissions import FeedStreamPermission, IsSuperAdmin
 
 log = logging.getLogger("cctv.streams")
+
+
+class StreamFeedTokenView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, node_id, stream_id):
+        token = signing.dumps({'node_id': node_id, 'stream_id': stream_id, 'user_id': request.user.pk}, salt='stream-feed')
+        return Response({'token': token, 'expires_in': 60})
 
 
 class StreamViewSet(viewsets.ModelViewSet):
     """
     CRUD ViewSet for streams. Used by Next.js and Flutter dashboards.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     queryset = Stream.objects.all()
     serializer_class = StreamSerializer
+
+    def get_permissions(self):
+        return [IsSuperAdmin()]
 
 
 class AddStreamView(APIView):
@@ -35,7 +48,7 @@ class AddStreamView(APIView):
     Add a new video stream/URL to the monitoring pool.
     Auto-assigns to an available edge node with spare capacity.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsSuperAdmin]
 
     @extend_schema(request=AddStreamSerializer, summary="Add stream to pool")
     def post(self, request):
@@ -85,7 +98,7 @@ class RemoveStreamView(APIView):
     """
     Remove a stream from the monitoring pool.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsSuperAdmin]
 
     @extend_schema(request=RemoveStreamSerializer, summary="Remove stream from pool")
     def post(self, request):
@@ -131,7 +144,7 @@ class AssignStreamView(APIView):
     """
     Manually assign a stream to a specific edge node.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [IsSuperAdmin]
 
     @extend_schema(request=AssignStreamSerializer, summary="Assign stream to edge node")
     def post(self, request):
@@ -188,6 +201,8 @@ def _mjpeg_generator(node_id: str, stream_id: int):
         time.sleep(0.04)
 
 
+@api_view(['GET'])
+@permission_classes([FeedStreamPermission])
 def mjpeg_feed_view(request, node_id: str, stream_id: int):
     """
     Live annotated MJPEG video stream proxy.

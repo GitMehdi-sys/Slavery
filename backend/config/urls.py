@@ -26,6 +26,7 @@ api_v1_patterns = [
     path('nodes/', include('apps.nodes.urls')),
     path('streams/', include('apps.streams.urls')),
     path('detections/', include('apps.detections.urls')),
+    path('policies/', include('apps.policies.urls')),
     path('alerts/', include('apps.alerts.urls')),
     path('stats/', StatsView.as_view(), name='api-stats'),
     path('', RootInfoView.as_view(), name='api-root'),

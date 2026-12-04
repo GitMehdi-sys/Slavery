@@ -17,6 +17,7 @@ Pillow>=11.1.0
 requests>=2.32.3
 PyYAML>=6.0.2
 asgiref>=3.8.1
+python-dotenv>=1.0.1
 
 # Gamified Karma, Celery, Biometrics & Storage additions
 celery>=5.4.0

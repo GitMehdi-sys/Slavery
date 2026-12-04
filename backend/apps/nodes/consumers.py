@@ -2,6 +2,7 @@ import json
 import time
 from channels.generic.websocket import AsyncWebsocketConsumer
 from apps.core import state
+from consumers.auth import authenticate_ws_user
 
 class DashboardConsumer(AsyncWebsocketConsumer):
     """
@@ -9,6 +10,10 @@ class DashboardConsumer(AsyncWebsocketConsumer):
     Subscribes to 'dashboard' group for alerts and periodic stats broadcasts.
     """
     async def connect(self):
+        self.user = await authenticate_ws_user(self.scope.get('query_string', b''))
+        if self.user is None:
+            await self.close(code=4001)
+            return
         self.room_group_name = "dashboard"
         await self.channel_layer.group_add(self.room_group_name, self.channel_name)
         await self.accept()

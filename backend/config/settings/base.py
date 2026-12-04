@@ -7,9 +7,11 @@ from datetime import timedelta
 from importlib.util import find_spec
 from pathlib import Path
 import os
+from dotenv import load_dotenv
 
 # Build paths inside the project: BASE_DIR is backend/
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+load_dotenv(BASE_DIR.parent / '.env', override=False)
 
 SECRET_KEY = os.environ.get(
     'DJANGO_SECRET_KEY',
@@ -57,6 +59,7 @@ LOCAL_APPS = [
     'apps.identity',
     'apps.karma',
     'apps.gamification',
+    'apps.policies',
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -136,6 +139,7 @@ STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 # Media files (Recordings, local fallback snapshots)
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+DATA_UPLOAD_MAX_MEMORY_SIZE = 34 * 1024 * 1024
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 

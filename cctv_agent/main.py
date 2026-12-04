@@ -581,33 +581,8 @@ def run(server=None, node_id=None, config_path=None, stream_urls=None):
         print(f"[Main] Connected to central at {cfg.central.host}:{cfg.central.port}")
         print("[Main] Assign streams from the dashboard to start processing.")
 
-        try:
-            import platform, psutil as _psutil
-            base = f"http://{cfg.central.host}:{cfg.central.port}"
-            requests.post(f"{base}/register", json={
-                "node_id":        cfg.node.id,
-                "hostname":       _socket.gethostname(),
-                "cpu_cores":      _psutil.cpu_count(logical=True),
-                "physical_cores": _psutil.cpu_count(logical=False) or 1,  # ← server uses this to cap streams
-                "ram_gb":         round(_psutil.virtual_memory().total / (1024 ** 3), 1),
-                "max_streams":    cfg.get("node.max_streams", 4),
-                "platform":       platform.system(),
-            }, timeout=3)
-            print("[Main] Registered with central server.")
-        except Exception as e:
-            print(f"[Main] Could not register: {e}")
-
-        if stream_urls:
-            base = f"http://{cfg.central.host}:{cfg.central.port}"
-            for url in stream_urls:
-                try:
-                    r = requests.post(f"{base}/streams/add", json={"url": url}, timeout=3)
-                    if r.status_code == 200:
-                        print(f"[Main] Added stream to pool: {url}")
-                    else:
-                        print(f"[Main] Failed to add stream: {r.text}")
-                except Exception as e:
-                    print(f"[Main] Error adding stream {url}: {e}")
+        # The signed reporter owns node registration. Stream changes are admin-only
+        # and must come from the authenticated dashboard.
 
         while True:
             try:

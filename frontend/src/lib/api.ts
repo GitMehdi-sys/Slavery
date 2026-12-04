@@ -10,10 +10,16 @@ import type {
   AnonymousIdentityItem,
   AuditEntry,
   DashboardStats,
+  ConductAppeal,
+  ConductReviewEvent,
+  ConductPolicy,
   EdgeNode,
   KarmaTransaction,
   LeaderboardEntry,
   PaginatedResult,
+  Place,
+  PlaceSchedule,
+  PlaceZone,
   PublicIdentity,
   ScoringRule,
   UserProfile,
@@ -313,31 +319,60 @@ export const adminApi = {
 
 export const cctvApi = {
   getStats: (): Promise<DashboardStats> =>
-    requestJson<DashboardStats>('/api/v1/stats/', { skipAuth: true }),
+    requestJson<DashboardStats>('/api/v1/stats/'),
   getNodes: (): Promise<{ nodes: EdgeNode[] }> =>
-    requestJson<{ nodes: EdgeNode[] }>('/api/v1/nodes/', { skipAuth: true }),
+    requestJson<{ nodes: EdgeNode[] }>('/api/v1/nodes/'),
   addStream: (url: string): Promise<{ status: string; stream_pool: Record<string, string | null> }> =>
     requestJson('/api/v1/streams/add/', {
       method: 'POST',
       body: JSON.stringify({ url }),
-      skipAuth: true,
     }),
   removeStream: (url: string): Promise<{ status: string }> =>
     requestJson('/api/v1/streams/remove/', {
       method: 'POST',
       body: JSON.stringify({ url }),
-      skipAuth: true,
     }),
   assignStream: (url: string, nodeId: string): Promise<{ status: string }> =>
     requestJson('/api/v1/streams/assign/', {
       method: 'POST',
       body: JSON.stringify({ url, node_id: nodeId }),
-      skipAuth: true,
     }),
   getAlerts: (): Promise<{ alerts: Alert[] }> =>
-    requestJson<{ alerts: Alert[] }>('/api/v1/alerts/live/', { skipAuth: true }),
+    requestJson<{ alerts: Alert[] }>('/api/v1/alerts/live/'),
   clearAlerts: (): Promise<{ status: string }> =>
-    requestJson('/api/v1/alerts/clear/', { method: 'POST', skipAuth: true }),
+    requestJson('/api/v1/alerts/clear/', { method: 'POST' }),
+  getFeedToken: (nodeId: string, streamId: number | string): Promise<{ token: string }> =>
+    requestJson(`/api/v1/streams/${encodeURIComponent(nodeId)}/${streamId}/feed-token/`, { method: 'POST' }),
   getMjpegUrl: (nodeId: string, streamId: number | string): string =>
     `${API_BASE}/api/v1/streams/${nodeId}/${streamId}/mjpeg/`,
+};
+
+export const reviewApi = {
+  getPendingEvents: (page = 1) =>
+    requestJson<PaginatedResult<ConductReviewEvent>>(`/api/v1/detections/review-queue/?page=${page}`),
+  decideEvent: (id: number, decision: 'approved' | 'rejected', reason: string) =>
+    requestJson<{ status: string; detection_id: number; karma_delta: number }>(`/api/v1/detections/${id}/review/`, {
+      method: 'POST', body: JSON.stringify({ decision, reason }),
+    }),
+  getPendingAppeals: (page = 1) =>
+    requestJson<PaginatedResult<ConductAppeal>>(`/api/v1/detections/appeals/review-queue/?page=${page}`),
+  resolveAppeal: (id: number, decision: 'upheld' | 'reversed', resolution: string) =>
+    requestJson<ConductAppeal>(`/api/v1/detections/appeals/${id}/resolve/`, {
+      method: 'POST', body: JSON.stringify({ decision, resolution }),
+    }),
+};
+
+export const policyApi = {
+  listPlaces: () => requestJson<PaginatedResult<Place>>('/api/v1/policies/places/'),
+  createPlace: (payload: Pick<Place, 'name' | 'slug' | 'timezone' | 'is_active'>) =>
+    requestJson<Place>('/api/v1/policies/places/', { method: 'POST', body: JSON.stringify(payload) }),
+  listZones: () => requestJson<PaginatedResult<PlaceZone>>('/api/v1/policies/zones/'),
+  createZone: (payload: Omit<PlaceZone, 'id'>) =>
+    requestJson<PlaceZone>('/api/v1/policies/zones/', { method: 'POST', body: JSON.stringify(payload) }),
+  listSchedules: () => requestJson<PaginatedResult<PlaceSchedule>>('/api/v1/policies/schedules/'),
+  createSchedule: (payload: Omit<PlaceSchedule, 'id'>) =>
+    requestJson<PlaceSchedule>('/api/v1/policies/schedules/', { method: 'POST', body: JSON.stringify(payload) }),
+  listConduct: () => requestJson<PaginatedResult<ConductPolicy>>('/api/v1/policies/conduct/'),
+  createConduct: (payload: Omit<ConductPolicy, 'id'>) =>
+    requestJson<ConductPolicy>('/api/v1/policies/conduct/', { method: 'POST', body: JSON.stringify(payload) }),
 };

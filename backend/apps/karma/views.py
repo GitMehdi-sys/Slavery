@@ -1,8 +1,9 @@
 import datetime
 from pathlib import Path
+import mimetypes
 from django.conf import settings
 from django.db.models import Sum
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.pagination import PageNumberPagination
@@ -236,12 +237,61 @@ class SnapshotSignedView(APIView):
         except ValueError:
             raise Http404("Invalid expiry")
 
-        if not key or not sig or not verify_local_snapshot_signature(key, exp, sig):
+        if not key or not (key.startswith('snapshots/') or key.startswith('evidence/')) or not sig or not verify_local_snapshot_signature(key, exp, sig):
             return Response({'detail': 'Signed snapshot URL expired or invalid.'}, status=status.HTTP_403_FORBIDDEN)
 
         base_dir = (Path(settings.MEDIA_ROOT) / 'private_snapshots').resolve()
         target = (base_dir / key).resolve()
-        if not str(target).startswith(str(base_dir)) or not target.exists():
+        if base_dir not in target.parents or not target.is_file():
             raise Http404("Snapshot not found")
+        content_type, _ = mimetypes.guess_type(target.name)
+        if content_type not in ('image/jpeg', 'image/png', 'video/mp4', 'video/webm'):
+            raise Http404('Unsupported evidence type')
+        file_size = target.stat().st_size
+        range_header = request.headers.get('Range')
+        response_headers = {
+            'Accept-Ranges': 'bytes',
+            'Content-Disposition': f'inline; filename="{target.name}"',
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'private, no-store',
+        }
+        if not range_header:
+            response = FileResponse(open(target, 'rb'), content_type=content_type)
+            for name, value in response_headers.items():
+                response[name] = value
+            return response
 
-        return FileResponse(open(target, 'rb'), content_type='image/jpeg')
+        try:
+            unit, byte_range = range_header.split('=', 1)
+            start_str, end_str = byte_range.split('-', 1)
+            if unit != 'bytes':
+                raise ValueError
+            start = int(start_str) if start_str else max(0, file_size - int(end_str))
+            end = min(int(end_str), file_size - 1) if end_str and start_str else file_size - 1
+            if start < 0 or end < start or start >= file_size:
+                raise ValueError
+        except (ValueError, IndexError):
+            return Response(status=416, headers={'Content-Range': f'bytes */{file_size}', **response_headers})
+
+        length = end - start + 1
+        handle = open(target, 'rb')
+        handle.seek(start)
+
+        def chunks():
+            remaining = length
+            try:
+                while remaining:
+                    chunk = handle.read(min(64 * 1024, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    yield chunk
+            finally:
+                handle.close()
+
+        response = StreamingHttpResponse(chunks(), status=206, content_type=content_type)
+        response['Content-Length'] = str(length)
+        response['Content-Range'] = f'bytes {start}-{end}/{file_size}'
+        for name, value in response_headers.items():
+            response[name] = value
+        return response

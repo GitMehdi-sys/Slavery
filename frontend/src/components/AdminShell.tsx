@@ -16,6 +16,8 @@ import {
   AlertTriangle,
   Radio,
   ArrowLeft,
+  ClipboardCheck,
+  Settings2,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useAdminCockpitWS } from '@/lib/websocket';
@@ -26,6 +28,8 @@ const NAV_ITEMS = [
   { label: 'Dashboard',  href: '/admin/dashboard',  icon: LayoutDashboard },
   { label: 'Rules',      href: '/admin/rules',      icon: Scale },
   { label: 'Karma',      href: '/admin/karma',      icon: Zap },
+  { label: 'Review Queue', href: '/admin/review',    icon: ClipboardCheck },
+  { label: 'Site Policies', href: '/admin/policies', icon: Settings2 },
   { label: 'Identities', href: '/admin/identities', icon: UserSearch },
   { label: 'Alerts',     href: '/admin/alerts',     icon: Bell },
   { label: 'Streams',    href: '/admin/streams',    icon: Video },

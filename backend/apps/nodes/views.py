@@ -1,11 +1,9 @@
-import hashlib
-import hmac
 import time
 import logging
-from django.conf import settings
 from django.utils import timezone
 from rest_framework import viewsets, status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.parsers import BaseParser
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, OpenApiParameter
@@ -14,18 +12,60 @@ from .models import EdgeNode
 from .serializers import (
     EdgeNodeSerializer,
     NodeRegisterSerializer,
+    NodeRegisterResponseSerializer,
     NodeHeartbeatSerializer,
     NodeAssignmentResponseSerializer,
+    NodeEventBatchSerializer,
+    NodeEventBatchResponseSerializer,
 )
 from apps.core import state
+from apps.core.permissions import SignedNodeRequest
 from services.notification import NotificationService
 
 log = logging.getLogger("cctv.nodes")
 
 
-class EdgeNodeViewSet(viewsets.ModelViewSet):
-    """CRUD ViewSet for Edge Nodes."""
-    permission_classes = [AllowAny]
+class RawEvidenceParser(BaseParser):
+    media_type = '*/*'
+
+    def parse(self, stream, media_type=None, parser_context=None):
+        return stream.read()
+
+
+class IngestEvidenceView(APIView):
+    """Store one short image/video evidence object privately and return its opaque key."""
+    permission_classes = [SignedNodeRequest]
+    parser_classes = [RawEvidenceParser]
+    max_upload_bytes = 32 * 1024 * 1024
+
+    def post(self, request, node_id):
+        if not EdgeNode.objects.filter(node_id=node_id).exists():
+            return Response({'detail': 'Node is not registered.'}, status=status.HTTP_404_NOT_FOUND)
+        declared_size = request.META.get('CONTENT_LENGTH')
+        try:
+            oversized = bool(declared_size) and int(declared_size) > self.max_upload_bytes
+        except (TypeError, ValueError):
+            return Response({'detail': 'Invalid Content-Length.'}, status=status.HTTP_400_BAD_REQUEST)
+        if oversized:
+            return Response({'detail': 'Evidence uploads are limited to 32 MiB.'}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+        content_type = request.content_type or ''
+        payload = request.data if isinstance(request.data, bytes) else request.body
+        if len(payload) > self.max_upload_bytes:
+            return Response({'detail': 'Evidence uploads are limited to 32 MiB.'}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+        try:
+            from services.storage import save_private_evidence
+            key = save_private_evidence(payload, content_type)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
+        except Exception:
+            log.exception('Private evidence storage failed for node %s', node_id)
+            return Response({'detail': 'Could not store private evidence.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response({'node_id': node_id, 'evidence_clip_key': key}, status=status.HTTP_201_CREATED)
+
+
+class EdgeNodeViewSet(viewsets.ReadOnlyModelViewSet):
+    """Read-only node directory; node registration/telemetry use dedicated endpoints."""
+    permission_classes = [IsAuthenticated]
     queryset = EdgeNode.objects.all()
     serializer_class = EdgeNodeSerializer
     lookup_field = 'node_id'
@@ -41,11 +81,11 @@ class EdgeNodeViewSet(viewsets.ModelViewSet):
 
 class RegisterNodeView(APIView):
     """Register an edge node with the central server."""
-    permission_classes = [AllowAny]
+    permission_classes = [SignedNodeRequest]
 
     @extend_schema(
         request=NodeRegisterSerializer,
-        responses={200: NodeAssignmentResponseSerializer},
+        responses={200: NodeRegisterResponseSerializer},
         summary="Register an edge node"
     )
     def post(self, request):
@@ -118,7 +158,7 @@ class RegisterNodeView(APIView):
 
 class HeartbeatView(APIView):
     """Heartbeat endpoint for edge nodes."""
-    permission_classes = [AllowAny]
+    permission_classes = [SignedNodeRequest]
 
     @extend_schema(
         request=NodeHeartbeatSerializer,
@@ -186,7 +226,7 @@ class HeartbeatView(APIView):
 
 class AssignmentView(APIView):
     """Retrieve stream assignments for a given edge node."""
-    permission_classes = [AllowAny]
+    permission_classes = [SignedNodeRequest]
 
     @extend_schema(
         parameters=[
@@ -212,33 +252,30 @@ class BatchIngestView(APIView):
     POST /api/v1/nodes/events/batch/
     Requires X-Node-Signature: HMAC-SHA256 hex digest of raw request body.
     """
-    permission_classes = [AllowAny]
+    permission_classes = [SignedNodeRequest]
 
+    @extend_schema(
+        request=NodeEventBatchSerializer,
+        responses={202: NodeEventBatchResponseSerializer},
+        summary="Accept a signed edge event batch",
+    )
     def post(self, request):
-        sig = request.headers.get('X-Node-Signature', '')
-        secret = getattr(settings, 'NODE_HMAC_SECRET', '').encode('utf-8')
-        expected = hmac.new(secret, request.body, hashlib.sha256).hexdigest()
+        serializer = NodeEventBatchSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-        if not sig or not hmac.compare_digest(sig, expected):
-            return Response(
-                {'detail': 'Invalid or missing X-Node-Signature.'},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-
-        node_id = request.data.get('node_id')
-        events = request.data.get('events', [])
-        if not node_id or not isinstance(events, list):
-            return Response(
-                {'detail': 'node_id and events list are required.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        data = serializer.validated_data
+        node_id = data['node_id']
+        events = data['events']
 
         from tasks.celery_tasks import resolve_identity_and_score
         dispatched = 0
         for ev in events:
             payload = dict(ev)
             payload['node_id'] = node_id
-            payload.setdefault('timestamp', request.data.get('timestamp'))
+            if payload.get('event_id'):
+                payload['event_id'] = str(payload['event_id'])
+            payload.setdefault('timestamp', data['timestamp'])
             resolve_identity_and_score.delay(payload)
             dispatched += 1
 

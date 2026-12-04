@@ -11,6 +11,7 @@ del _det_psutil, _det_threads
 
 import shutil
 import logging
+from pathlib import Path
 import numpy as np
 from ultralytics import YOLO
 from .config import get_config
@@ -24,14 +25,24 @@ class Detector:
         cfg = get_config()
 
         if model_path is None:
-            model_path = cfg.get("model.path", "src/models/yolo11n.pt") if cfg else "src/models/yolo11n.pt"
+            default_model = (
+                Path(__file__).resolve().parent.parent
+                / "src" / "models" / "yolo11n_openvino_model"
+            )
+            model_path = cfg.get("model.path", str(default_model)) if cfg else str(default_model)
+
+        model_path = Path(model_path).expanduser()
+        if not model_path.is_absolute():
+            # Config paths are project-relative, independent of the launch directory.
+            model_path = Path(__file__).resolve().parent.parent / model_path
+        model_path = str(model_path.resolve())
 
         self._imgsz        = cfg.get("model.imgsz",        320)  if cfg else 320
         self._confidence   = cfg.get("model.confidence",   0.25) if cfg else 0.25
         self._warmup_iters = cfg.get("model.warmup_iters", 3)    if cfg else 3
 
         if model_path.endswith(".pt"):
-            ov_path = model_path.replace(".pt", "_openvino_model")
+            ov_path = model_path[:-3] + "_openvino_model"
         else:
             ov_path = model_path
 

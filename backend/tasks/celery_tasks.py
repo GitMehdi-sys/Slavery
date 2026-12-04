@@ -22,95 +22,21 @@ except ImportError:
 
 @shared_task
 def resolve_identity_and_score(event_data: dict):
-    """
-    Main async pipeline per detection event.
-    1. If face_detected: call IdentityResolverService.resolve(embedding)
-    2. Persist DetectionLog
-    3. Store snapshot to S3/MinIO (or private local fallback)
-    4. Call KarmaEngineService.process_event(identity, action_key)
-    5. Send live event to admin_cockpit WebSocket group
-    """
+    """Consume an edge proposal through the evidence, identity, policy, and review agents."""
+    from uuid import UUID
     from apps.detections.models import DetectionLog
-    from apps.users.models import UserProfile
-    from apps.identity.models import AnonymousIdentity
-    from services.identity_resolver import IdentityResolverService
-    from services.karma_engine import KarmaEngineService
-    from services.notification import NotificationService
-    from services.storage import save_snapshot_base64
+    from services.agents import ConductEventOrchestrator
 
-    node_id = event_data.get('node_id', 'unknown')
-    stream_id = int(event_data.get('stream_id', 0))
-    track_id = int(event_data.get('track_id', -1))
-    action_key = event_data.get('action_detected') or event_data.get('action') or 'unknown'
-    confidence = float(event_data.get('confidence', event_data.get('conf', 0.0)))
-    bbox = event_data.get('bbox', event_data.get('box', []))
-    face_detected = bool(event_data.get('face_detected', False))
-    face_embedding = event_data.get('face_embedding')
-    snapshot_b64 = event_data.get('snapshot_base64', '')
+    event_id = event_data.get('event_id')
+    if event_id:
+        try:
+            existing = DetectionLog.objects.filter(event_id=UUID(str(event_id))).first()
+            if existing:
+                return {'detection_id': existing.id, 'duplicate': True}
+        except (TypeError, ValueError):
+            event_data = {**event_data, 'event_id': None}
 
-    snapshot_key = save_snapshot_base64(snapshot_b64) if snapshot_b64 else ''
-
-    resolved = None
-    resolved_user = None
-    resolved_anon = None
-    identity_conf = 0.0
-
-    if face_detected and face_embedding:
-        resolver = IdentityResolverService()
-        resolved = resolver.resolve(face_embedding, node_id=node_id)
-        identity_conf = float(resolved.get('confidence', 0.0))
-        if resolved['type'] == 'user':
-            resolved_user = UserProfile.objects.filter(id=resolved['id']).first()
-        else:
-            resolved_anon = AnonymousIdentity.objects.filter(id=resolved['id']).first()
-
-    det = DetectionLog.objects.create(
-        node_id=node_id,
-        stream_id=stream_id,
-        label=event_data.get('label', 'person'),
-        action=action_key if action_key in dict(DetectionLog.ACTION_CHOICES) else 'unknown',
-        confidence=confidence,
-        track_id=track_id,
-        box=bbox,
-        face_detected=face_detected,
-        face_embedding=face_embedding if face_detected else None,
-        resolved_user=resolved_user,
-        resolved_anonymous=resolved_anon,
-        identity_confidence=identity_conf,
-    )
-
-    tx_result = None
-    if resolved is not None and action_key and action_key != 'unknown':
-        engine = KarmaEngineService()
-        tx_result = engine.process_event(
-            identity_type=resolved['type'],
-            identity_id=resolved['id'],
-            action_key=action_key,
-            node_id=node_id,
-            detection_log_id=det.id,
-            snapshot_key=snapshot_key,
-        )
-
-    NotificationService().push_admin_event(
-        'LIVE_DETECTION',
-        'live_detection',
-        {
-            'detectionId': det.id,
-            'nodeId': node_id,
-            'streamId': stream_id,
-            'trackId': track_id,
-            'action': action_key,
-            'confidence': confidence,
-            'faceDetected': face_detected,
-            'identity': (
-                resolved_user.gamertag if resolved_user
-                else (resolved_anon.alias if resolved_anon else 'Unresolved')
-            ),
-            'karmaAwarded': tx_result['delta'] if tx_result else 0,
-            'timestamp': det.timestamp.isoformat(),
-        },
-    )
-    return {'detection_id': det.id, 'transaction': tx_result}
+    return ConductEventOrchestrator().enqueue(event_data)
 
 
 @shared_task

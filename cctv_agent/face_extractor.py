@@ -13,7 +13,7 @@ log = logging.getLogger("face_extractor")
 
 class FaceExtractor:
     """
-    Runs alongside existing YOLOv8 detector.
+    Runs alongside the configured YOLO11 detector.
     Extracts face crops from person bounding boxes and computes
     512-d ArcFace embeddings using OpenVINO-optimized InsightFace (with OpenCV fallback).
     """

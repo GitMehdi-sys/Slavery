@@ -96,7 +96,9 @@ export function useAdminCockpitWS(enabled: boolean, onMessage?: (msg: WSMessage)
 }
 
 export function useCctvWebSocket(onMessage?: (msg: CctvWebSocketMessage) => void) {
-  const { isConnected } = useReconnectingSocket<CctvWebSocketMessage>('/ws/dashboard/', onMessage);
+  const token = tokenStorage.getAccess();
+  const path = token ? `/ws/dashboard/?token=${encodeURIComponent(token)}` : null;
+  const { isConnected } = useReconnectingSocket<CctvWebSocketMessage>(path, onMessage);
   const sendPing = useCallback(() => {}, []);
   return { isConnected, sendPing };
 }

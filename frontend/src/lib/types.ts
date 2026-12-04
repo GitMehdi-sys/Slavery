@@ -67,6 +67,90 @@ export interface PaginatedResult<T> {
   results: T[];
 }
 
+export interface ConductReviewEvent {
+  id: number;
+  event_id: string;
+  node_id: string;
+  stream_id: number;
+  label: string;
+  action: string;
+  confidence: number;
+  track_id: number;
+  box: number[];
+  timestamp: string;
+  event_start: string | null;
+  event_end: string | null;
+  object_tracks: Record<string, unknown>[];
+  temporal_model: string;
+  policy_evaluation: Record<string, unknown>;
+  agents: { agent: string; status: string }[];
+  evidence_url: string | null;
+  evidence_media_type: string | null;
+  evidence_available: boolean;
+  resolved_identity: string | null;
+  review_status: 'pending' | 'approved' | 'rejected';
+  reviewed_at: string | null;
+  review_reason: string;
+}
+
+export interface ConductAppeal {
+  id: number;
+  detection: ConductReviewEvent;
+  appellant_name: string;
+  reason: string;
+  status: 'pending' | 'upheld' | 'reversed';
+  created_at: string;
+}
+
+export interface Place {
+  id: number;
+  name: string;
+  slug: string;
+  timezone: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface PlaceZone {
+  id: number;
+  place: number;
+  name: string;
+  node_id: string;
+  stream_id: number;
+  polygon: number[][];
+  is_active: boolean;
+}
+
+export interface PlaceSchedule {
+  id: number;
+  place: number;
+  name: string;
+  weekdays: number[];
+  starts_at: string;
+  ends_at: string;
+  grace_period_minutes: number;
+  effective_from: string | null;
+  effective_until: string | null;
+  is_active: boolean;
+}
+
+export interface ConductPolicy {
+  id: number;
+  place: number;
+  zone: number | null;
+  action_key: string;
+  label: string;
+  point_delta: number;
+  schedule: number | null;
+  grace_period_minutes: number;
+  cooldown_seconds: number;
+  daily_cap: number;
+  requires_human_review: boolean;
+  is_active: boolean;
+  effective_from: string | null;
+  effective_until: string | null;
+}
+
 export interface ScoringRule {
   id: number;
   actionKey: string;
