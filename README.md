@@ -44,6 +44,8 @@ A place-based civic conduct and karma platform. YOLO11 detects people and object
 
 Site configuration (places, camera zones, schedules, grace periods, and conduct policies) is exposed at `/api/v1/policies/`. Punctuality uses attendance check-ins joined to schedules, never a frame. Edge detections are pending review and do not directly change karma. SuperAdmins use the Next.js `/admin/review` page to view signed private evidence, review findings, and resolve appeals. Review, appeal, and event audit endpoints are described in [docs/CONDUCT_EVENT_PIPELINE.md](docs/CONDUCT_EVENT_PIPELINE.md); endpoint access and HMAC setup are in [docs/API_ACCESS.md](docs/API_ACCESS.md).
 
+SuperAdmins can upload an image or video at `/admin/test-detection` to inspect the checked-in YOLO11 general person/object detector. Uploaded media is processed temporarily and is not saved as an event. This test does not classify conduct, assign ratings, or identify people. The site-specific conduct model is not available in this repository.
+
 There is no authorized, labeled conduct video or trained temporal conduct model in this repository. See [training/README.md](training/README.md) for the collection schema and model work still needed. YOLO11 remains the people/object detector.
 
 ---
@@ -204,6 +206,7 @@ The Django backend exposes full RESTful endpoints with automatic OpenAPI 3.0 sch
 | `GET` | `/api/v1/streams/<nid>/<sid>/mjpeg/` | Live MJPEG video stream proxy | Next.js, Flutter |
 | `POST` | `/api/v1/detections/frame/` | Ingest raw JPEG frames | `cctv_agent` |
 | `POST` | `/api/v1/detections/detections/` | Ingest detection metadata & actions | `cctv_agent` |
+| `POST` | `/api/v1/detections/test-upload/` | Admin-only, temporary image/video person/object detection test | Next.js |
 | `GET` | `/api/v1/alerts/live/` | List active real-time alerts | Next.js, Flutter |
 | `POST` | `/api/v1/alerts/clear/` | Clear active alerts | Next.js, Flutter |
 | `WS` | `/ws/dashboard/` | Real-time WebSocket event channel | Next.js, Flutter |

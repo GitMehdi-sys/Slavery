@@ -1,6 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import DetectionAppealQueueView, DetectionAppealResolutionView, DetectionAppealView, DetectionAuditHistoryView, DetectionLogViewSet, DetectionReviewQueueView, DetectionReviewView, IngestFrameView, IngestDetectionsView
+from .views import DetectionAppealQueueView, DetectionAppealResolutionView, DetectionAppealView, DetectionAuditHistoryView, DetectionLogViewSet, DetectionReviewQueueView, DetectionReviewView, IngestFrameView, IngestDetectionsView, UploadDetectionTestView
 
 router = DefaultRouter()
 router.register(r'history', DetectionLogViewSet, basename='detection-history')
@@ -14,5 +14,6 @@ urlpatterns = [
     path('appeals/<int:pk>/resolve/', DetectionAppealResolutionView.as_view(), name='detection-appeal-resolve'),
     path('frame/', IngestFrameView.as_view(), name='ingest-frame'),
     path('detections/', IngestDetectionsView.as_view(), name='ingest-detections'),
+    path('test-upload/', UploadDetectionTestView.as_view(), name='test-upload-detection'),
     path('', include(router.urls)),
 ]

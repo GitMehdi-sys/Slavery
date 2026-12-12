@@ -1,13 +1,19 @@
 import time
 import logging
 import mimetypes
+import os
+import tempfile
 from pathlib import Path
+from functools import lru_cache
+import cv2
+import numpy as np
 from rest_framework import viewsets, status
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.decorators import action
+from rest_framework.parsers import MultiPartParser, FormParser
 from django.utils import timezone
 from django.db import transaction
 from rest_framework.parsers import BaseParser
@@ -126,6 +132,130 @@ class IngestDetectionsView(APIView):
                 _save_snapshot(node_id, stream_id, frame_bytes)
 
         return Response({"status": "ok"})
+
+
+@lru_cache(maxsize=1)
+def _load_test_detector():
+    """Load the checked-in general object detector once for admin upload tests."""
+    from django.conf import settings
+    from ultralytics import YOLO
+
+    model_path = Path(settings.BASE_DIR).parent / 'src' / 'models' / 'yolo11n.pt'
+    return YOLO(str(model_path))
+
+
+class UploadDetectionTestView(APIView):
+    """Run person/object detection on an admin-uploaded image or video, without saving it."""
+    permission_classes = [IsSuperAdmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    MAX_BYTES = 32 * 1024 * 1024
+    MAX_VIDEO_FRAMES = 60
+    VIDEO_SAMPLE_SECONDS = 1.0
+
+    def post(self, request):
+        media = request.FILES.get('media')
+        if media is None:
+            return Response({'detail': 'Choose an image or video file.'}, status=status.HTTP_400_BAD_REQUEST)
+        if media.size > self.MAX_BYTES:
+            return Response({'detail': 'File is too large. Maximum size is 32 MB.'}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+
+        content_type = (media.content_type or '').lower()
+        if content_type.startswith('image/'):
+            raw = np.frombuffer(media.read(), dtype=np.uint8)
+            frame = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+            if frame is None:
+                return Response({'detail': 'Could not read this image.'}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                result = _load_test_detector().predict(frame, verbose=False, device='cpu')[0]
+            except ImportError:
+                return self._model_unavailable()
+            except Exception:
+                log.exception('Uploaded image detection failed')
+                return Response({'detail': 'The detector could not process this image.'}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+            height, width = frame.shape[:2]
+            return Response({
+                'media_type': 'image', 'width': width, 'height': height,
+                'frames': [self._serialize_frame(result, 0)],
+                'message': 'Person and object detection only. This model does not classify conduct, assign ratings, or identify people.',
+            })
+
+        if not content_type.startswith('video/'):
+            return Response({'detail': 'Upload a supported image or video.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        suffix = Path(media.name or '').suffix[:12] or '.video'
+        temp_path = None
+        cap = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp_file:
+                temp_path = temp_file.name
+                for chunk in media.chunks():
+                    temp_file.write(chunk)
+            cap = cv2.VideoCapture(temp_path)
+            if not cap.isOpened():
+                return Response({'detail': 'Could not open this video. Try MP4 or WebM.'}, status=status.HTTP_400_BAD_REQUEST)
+            fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+            frame_count = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0
+            if frame_count <= 0:
+                return Response({'detail': 'This video has no readable frames.'}, status=status.HTTP_400_BAD_REQUEST)
+            duration = frame_count / fps if fps > 0 else 0.0
+            sample_count = min(self.MAX_VIDEO_FRAMES, max(1, int(duration / self.VIDEO_SAMPLE_SECONDS) + 1))
+            stride = max(1, int(frame_count / sample_count))
+            detector = _load_test_detector()
+            frames = []
+            frame_index = 0
+            while len(frames) < self.MAX_VIDEO_FRAMES:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                result = detector.predict(frame, verbose=False, device='cpu')[0]
+                timestamp_ms = int((frame_index / fps * 1000) if fps > 0 else 0)
+                frames.append(self._serialize_frame(result, timestamp_ms))
+                frame_index += stride
+                if frame_index >= frame_count:
+                    break
+            if not frames:
+                return Response({'detail': 'Could not read any frames from this video.'}, status=status.HTTP_400_BAD_REQUEST)
+            height, width = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)), int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            return Response({
+                'media_type': 'video', 'width': width, 'height': height,
+                'duration_ms': int(duration * 1000), 'frames': frames,
+                'message': 'Person and object detection only. This model does not classify conduct, assign ratings, or identify people.',
+            })
+        except ImportError:
+            return self._model_unavailable()
+        except Exception:
+            log.exception('Uploaded video detection failed')
+            return Response({'detail': 'The detector could not process this video.'}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        finally:
+            if cap is not None:
+                cap.release()
+            if temp_path and os.path.exists(temp_path):
+                os.unlink(temp_path)
+
+    @staticmethod
+    def _serialize_frame(result, timestamp_ms):
+        detections = []
+        boxes = getattr(result, 'boxes', None)
+        if boxes is not None:
+            names = result.names
+            for box in boxes:
+                x1, y1, x2, y2 = [round(float(value), 2) for value in box.xyxy[0].tolist()]
+                class_id = int(box.cls[0].item())
+                detections.append({
+                    'label': str(names.get(class_id, class_id) if isinstance(names, dict) else names[class_id]),
+                    'confidence': round(float(box.conf[0].item()), 4),
+                    'box': [x1, y1, x2, y2],
+                })
+        return {'timestamp_ms': timestamp_ms, 'detections': detections}
+
+    @staticmethod
+    def _model_unavailable():
+        return Response(
+            {'detail': 'The upload detector needs Ultralytics and OpenCV installed in the Django environment.'},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
 
 def _save_snapshot(node_id, stream_id, jpeg_bytes):

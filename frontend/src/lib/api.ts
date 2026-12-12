@@ -317,6 +317,39 @@ export const adminApi = {
     }),
 };
 
+export interface UploadDetectionFrame {
+  timestamp_ms: number;
+  detections: { label: string; confidence: number; box: [number, number, number, number] }[];
+}
+
+export interface UploadDetectionResult {
+  media_type: 'image' | 'video';
+  width: number;
+  height: number;
+  duration_ms?: number;
+  frames: UploadDetectionFrame[];
+  message: string;
+}
+
+export const detectionTestApi = {
+  analyzeUpload: async (file: File): Promise<UploadDetectionResult> => {
+    const form = new FormData();
+    form.append('media', file);
+    const token = tokenStorage.getAccess();
+    const response = await fetch(`${API_BASE}/api/v1/detections/test-upload/`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const message = payload?.detail || `HTTP ${response.status}: ${response.statusText}`;
+      throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
+    }
+    return payload as UploadDetectionResult;
+  },
+};
+
 export const cctvApi = {
   getStats: (): Promise<DashboardStats> =>
     requestJson<DashboardStats>('/api/v1/stats/'),

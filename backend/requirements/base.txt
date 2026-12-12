@@ -31,6 +31,8 @@ firebase-admin>=6.4.0
 pyotp>=2.9.0
 django-otp>=1.3.0
 numpy>=1.26.0
+opencv-python>=4.11.0.86
+ultralytics>=8.4.0
 dj-database-url>=2.2.0
 # Optional server-side ArcFace extraction (falls back cleanly if omitted)
 # insightface>=0.7.3

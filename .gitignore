@@ -62,3 +62,7 @@ mobile/.dart_tool/
 *.sqlite3
 *.sqlite3.*
 *_bak
+
+# Private video data and generated model artifacts
+training/data/
+training/outputs/

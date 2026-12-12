@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   ClipboardCheck,
   Settings2,
+  ScanLine,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useAdminCockpitWS } from '@/lib/websocket';
@@ -33,6 +34,7 @@ const NAV_ITEMS = [
   { label: 'Identities', href: '/admin/identities', icon: UserSearch },
   { label: 'Alerts',     href: '/admin/alerts',     icon: Bell },
   { label: 'Streams',    href: '/admin/streams',    icon: Video },
+  { label: 'Test Detection', href: '/admin/test-detection', icon: ScanLine },
   { label: 'Audit Log',  href: '/admin/audit',      icon: History },
 ];
 
