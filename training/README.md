@@ -29,19 +29,23 @@ The `permission_ref` field is an audit pointer, not proof of authorization. Keep
 
 ## Fetch the benchmark and prepare it
 
-Install `training/requirements.txt` and fetch the official MIVIA-IWDD train set plus its public test set:
+Use Python 3.12 and install `training/requirements.txt`. Before downloading, keep the written grant, terms, permitted splits, retention limits and expiry in the approved private system. Set `GRANT_REF` to that record's identifier. Keep credentials outside the repository. If required, supply the authorized gdown cookie file with `--cookies-file`. Omit `--include-public-test` from both commands if access covers development only.
 
 ```bash
-pip install -r training/requirements.txt
-python training/fetch_mivia_iwdd.py --include-public-test
-python training/import_mivia_annotations.py --include-public-test --permission-ref mivia-2027-access-grant-YYYY-MM-DD
+python -m pip install -r training/requirements.txt
+root=training/data/raw/mivia_iwdd500
+manifest=training/data/cleaned/mivia_manifest.csv
+python training/fetch_mivia_iwdd.py --permission-ref "${GRANT_REF:?}" --include-public-test
+python training/import_mivia_annotations.py --permission-ref "$GRANT_REF" --include-public-test
+python training/prepare_dataset.py --data-root "$root" --annotations "$root/annotations.csv" \
+  --output "$manifest" --rejected training/data/cleaned/mivia_rejected.csv
 ```
 
-The importer creates a stratified train/validation split by video from the official 400-video development set and keeps the official 100-video test set separate. The published annotations do not expose source camera/session groups, so this split cannot guarantee session-level independence within the 400-video development set; treat validation results accordingly. It maps positive samples to static/dynamic dumping based on the source annotations and negatives to `no_dumping`; positive clips use the annotated onset with a short surrounding context window. Then clean and validate the files:
+Stop on any failed command. A partial directory containing only labels cannot pass import.
 
-```bash
-python training/prepare_dataset.py --data-root training/data/raw/mivia_iwdd500 --annotations training/data/raw/mivia_iwdd500/annotations.csv --output training/data/cleaned/mivia_manifest.csv --rejected training/data/cleaned/mivia_rejected.csv
-```
+1. Fetch checks distinct Drive IDs and requires 400 development video/label pairs and, when requested, 100 public test pairs. Each transfer uses a staging path, verifies the transport length when offered, parses JSON or decodes video, then records file ID, bytes and SHA-256 in a hidden per-folder JSON inventory. Rerun the command to retry interrupted files. Local hashes detect subsequent changes. They do not attest to organizer provenance or detect upstream changes under the same Drive ID. Use a new root for a new release.
+2. Import reads one JSON per video, checks decoded duration to within 50 ms and validates onset, label and event type. It records all problems in `annotations.audit.json` and fails on missing, duplicate, corrupt or extra media. Positive and negative samples use four-second windows centered on onset or midpoint and shifted inside the video. Both use the whole recording when shorter than four seconds.
+3. The seeded, stratified validation split comes only from development videos. Video IDs stand in for unavailable recording session IDs, so camera/session independence is unverified. Public test videos remain separate. Cleaning checks decoded frame counts, time ranges, source hashes and split leakage. The adjacent `.card.json` records the source revision, private permission reference, split settings, checksums, labels, exact sample assignments and rejections. Keep it private with the manifest. Reject any release with missing items or rejected rows.
 
 The same pipeline can use separately collected, authorized clips. Start with `training/annotations.template.csv`:
 
@@ -63,14 +67,29 @@ It checks required fields, paths, clip times, decodability, permission reference
 ## Train and evaluate
 
 ```bash
-python training/train_action_model.py --data-root training/data/raw/mivia_iwdd500 --manifest training/data/cleaned/mivia_manifest.csv --epochs 20 --batch-size 4
+run=training/outputs/action_model
+python training/train_action_model.py --data-root "$root" --manifest "$manifest" \
+  --output-dir "$run" --epochs 20 --batch-size 1 --patience 5
 ```
 
-The trainer reads 16 frames per event clip, fine-tunes R3D-18 with class-weighted loss, chooses the checkpoint by validation macro-F1, and evaluates once on the held-out test split. The output is written under ignored `training/outputs/action_model/`:
+The trainer uses 16 frames and class-weighted loss. Only train and validation videos are opened. Validation clip macro-F1 selects `best_action_model.pt`. Each epoch saves `last.pt` with optimizer state, plus an epoch JSON containing the configuration, seed, software and weights, class counts, device, wall time, process peak RSS and peak allocated CUDA memory when available. To resume, repeat the command with `--resume` and a larger total epoch count. Keep other arguments unchanged. Use a separate output directory for each new experiment.
 
-- `best_action_model.pt`: weights and model input/class metadata;
-- `test_metrics.json`: test accuracy, macro-F1, confusion matrix, and per-class precision/recall/F1/support.
+Batch size one is the conservative CPU default. A two-thread CPU smoke run with three generated training and three validation clips used about 1.15 GiB peak process RSS and 9–15 seconds per epoch without checkpoint I/O. Profile the target GPU and actual footage separately before increasing batch size or workers.
 
-Review metrics by action and camera/site condition; report false alerts per camera-hour on full recordings before considering deployment. A small or unrepresentative test set is not evidence of reliable performance. These are action-classification metrics, not a rating of a person's character or intent. Model output should remain a proposal for human review and must not directly change a person's karma or access.
+### Full-video IWDD evaluation
 
-The trained checkpoint is not yet wired into the edge runtime. Do not replace the current movement heuristic with it until it has been evaluated on authorized, held-out site footage and its inference integration has been reviewed.
+Compare thresholds only on validation videos. The example threshold is illustrative. Freeze preprocessing and the selected validation report before using the public test split. Keep the test set out of any later tuning. Test evaluation requires a validation report matching the manifest, checkpoint and window settings. Use a new filename for each report.
+
+```bash
+python training/evaluate_events.py --data-root "$root" --manifest "$manifest" \
+  --checkpoint "$run/best_action_model.pt" --split val --threshold 0.5 --output "$run/val.json"
+python training/evaluate_events.py --data-root "$root" --manifest "$manifest" \
+  --checkpoint "$run/best_action_model.pt" --split test \
+  --validation-report "$run/val.json" --output "$run/events.json"
+```
+
+This offline baseline scans complete videos at one-second intervals, including the last window, without using the ground-truth crop. It sums the two dumping probabilities and emits the first qualifying window's end time. This is a detection instant. The classifier has no onset regression head.
+
+Following the [IWDD 2027 evaluation protocol](https://mivia.unisa.it/iwddcontest2027/), a positive alarm counts as a hit from three seconds before onset through ten seconds after onset, inclusive. An early or late alarm counts as a false positive, as does any alarm on a negative video. A positive video with no alarm counts as a false negative. Reports contain precision, recall, F1, negative false alarms, timing errors and breakdowns by modality, time of day and lighting. Zero denominators report zero. Public-set experiments cannot establish a private contest score or authorize deployment.
+
+Run the offline suite with `python -m unittest discover -s training -v`. It generates media locally and mocks Drive. Keep the [temporal proposal contract](../docs/CONDUCT_EVENT_PIPELINE.md#future-temporal-proposal-contract) in force before considering any UI or edge use.
