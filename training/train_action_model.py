@@ -9,6 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 import cv2
+import meva_stream
 import numpy as np
 import torch
 import torchvision
@@ -41,8 +42,12 @@ def read_clip(video_path, start, end, augment=False):
     finally:
         cap.release()
 
+    return normalize_clip(np.stack(frames), augment)
+
+
+def normalize_clip(frames, augment):
     # R3D-18 expects [channels, time, height, width].
-    clip = torch.from_numpy(np.stack(frames)).permute(3, 0, 1, 2).float() / 255.0
+    clip = torch.from_numpy(frames).permute(3, 0, 1, 2).float() / 255.0
     if augment and random.random() < 0.5:
         clip = torch.flip(clip, dims=(3,))
     clip = (clip - MEAN) / STD
@@ -61,9 +66,13 @@ class ClipDataset(Dataset):
 
     def __getitem__(self, index):
         row = self.rows[index]
-        video_path = self.data_root / row['video_path']
-        start, end = float(row['start_seconds']), float(row['end_seconds'])
-        clip = read_clip(video_path, start, end, self.augment)
+        if self.data_root is None:
+            frames = meva_stream.read_frames(row, NUM_FRAMES, FRAME_SIZE)
+            clip = normalize_clip(frames, self.augment)
+        else:
+            video_path = self.data_root / row['video_path']
+            start, end = float(row['start_seconds']), float(row['end_seconds'])
+            clip = read_clip(video_path, start, end, self.augment)
         return clip, self.label_to_id[row['label']]
 
 
@@ -110,9 +119,12 @@ def save_checkpoint(path, state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--data-root', type=Path, default=Path('training/data/raw'))
-    parser.add_argument('--manifest', type=Path, default=Path('training/data/cleaned/manifest.csv'))
-    parser.add_argument('--output-dir', type=Path, default=Path('training/outputs/action_model'))
+    parser.add_argument('--data-root', type=Path)
+    parser.add_argument('--manifest', type=Path)
+    parser.add_argument('--output-dir', type=Path)
+    parser.add_argument(
+        '--meva-stream', action='store_true', help='Stream the eight-clip public MEVA pilot in memory.'
+    )
     parser.add_argument('--epochs', type=int, default=20)
     parser.add_argument('--batch-size', type=int, default=1)
     parser.add_argument('--learning-rate', type=float, default=1e-4)
@@ -136,8 +148,19 @@ def main():
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
 
-    data_root = args.data_root.resolve()
-    rows = read_manifest(args.manifest, data_root, {'train', 'val'})
+    if args.meva_stream:
+        if args.data_root or args.manifest or args.workers:
+            parser.error('--meva-stream uses its own index and requires --workers 0.')
+        args.manifest = meva_stream.INDEX
+        args.output_dir = args.output_dir or Path('training/outputs/meva_pilot')
+        data_root = None
+        rows = meva_stream.read_index()
+    else:
+        args.data_root = args.data_root or Path('training/data/raw')
+        args.manifest = args.manifest or Path('training/data/cleaned/manifest.csv')
+        args.output_dir = args.output_dir or Path('training/outputs/action_model')
+        data_root = args.data_root.resolve()
+        rows = read_manifest(args.manifest, data_root, {'train', 'val'})
     splits = {name: [r for r in rows if r['split'] == name] for name in ('train', 'val')}
     labels = sorted({row['label'] for row in splits['train']})
     if len(labels) < 2 or set(labels) != {row['label'] for row in splits['val']}:
@@ -153,7 +176,9 @@ def main():
     resume = torch.load(latest, map_location='cpu', weights_only=True) if args.resume else None
     if resume:
         previous = resume['run']['config']
-        if not checkpoint_path.exists() or any(previous[k] != v for k, v in config.items() if k != 'epochs'):
+        if not checkpoint_path.exists() or any(
+            previous.get(k, False) != v for k, v in config.items() if k != 'epochs'
+        ):
             parser.error('Resume requires the original manifest, run configuration and best checkpoint.')
         if args.epochs <= resume['epoch']:
             parser.error('Increase --epochs beyond the completed epoch.')

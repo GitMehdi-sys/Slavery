@@ -2,7 +2,21 @@
 
 This directory provides a training path for **observable action labels**. It does not train a generic “good/bad person” or intent score. The checked-in YOLO11 model still detects people and objects; the training scripts add a separate clip-level R3D-18 temporal classifier.
 
-## Data available now
+## Stream a small public pilot
+
+From the repository root, use Python 3.12 with `training/requirements.txt` installed and FFmpeg 5.1 or newer on the path. Run a single training and validation pass with limited CPU threads on Linux.
+
+```bash
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 nice -n 15 python training/train_action_model.py --meva-stream --from-scratch --epochs 1
+```
+
+The loader reads one byte range at a time from MEVA's public S3 bucket. It rejects full-file responses, checks the expected range and SHA-256, then sends H.264 packets through FFmpeg in memory. Each epoch transfers about 25 MB across eight recordings. No footage is cached. Training runs on the machine that starts the command. It writes model checkpoints and metrics (about 510 MiB) to `training/outputs/meva_pilot/` by default. Use `--output-dir` to change this. The example skips downloading pretrained weights.
+
+Five training clips and three validation clips cover picking up, setting down and transferring objects. Splits use separate recording days. Cameras and actors can recur. This pilot checks the training pipeline only. It has no dumping labels or independent test set and cannot establish benchmark accuracy.
+
+**Attribution and changes.** The [Multiview Extended Video with Activities dataset](https://mevadata.org/) by Kitware Inc. and the Intelligence Advanced Research Projects Activity (IARPA) is provided under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ([source notice](https://mevadata.org/resources/MEVA-data-license.txt)). `meva_pilot.json` contains a subset of activity labels in lowercase, original frame spans, annotation hashes and derived byte ranges. For recording ID `ID`, use its date and start hour to find `examples/annotations/DATE/HH/ID.activities.yml` and `drops-123-r13/DATE/HH/ID.r13.avi` in the [public bucket](https://mevadata-public-01.s3.amazonaws.com/). Each range starts at the preceding keyframe. The decoder samples 16 frames from a six-second window centered on the event spans, resizing each to 112 × 112 RGB.
+
+## MIVIA and other data sources
 
 The MIVIA-IWDD dataset is intended for the ignored local `training/data/raw/mivia_iwdd500/` directory; the video files are not committed to Git. It supports a narrow three-class benchmark: `no_dumping`, `static_dumping`, and `dynamic_dumping`. It does not provide broad “good/bad” labels, personal names, or identity matches. The official repository currently says dataset license terms are still to be added, and the [IWDD 2027 contest page](https://mivia.unisa.it/iwddcontest2027/) provides videos by request. Use the footage only under the organizer's written access terms, keep it local, and do not redistribute it. This is a benchmark experiment, not an approved deployment dataset.
 
@@ -25,7 +39,7 @@ AVA and VIRAT can help explore general action recognition; neither is a substitu
 4. Split by entire recording session and, where possible, by camera/site. Never put clips from the same source recording or session into different splits. Keep test sessions untouched until final evaluation.
 5. Include examples of the target action, visually similar actions with a different label, ordinary activity, occlusion, different lighting, and clips where the action is uncertain. Have a second reviewer audit labels and record disagreements.
 
-The `permission_ref` field is an audit pointer, not proof of authorization. Keep its supporting records in the approved private system. Store data outside Git; only the scripts and empty template belong here.
+The `permission_ref` field is an audit pointer, not proof of authorization. Keep its supporting records in the approved private system. Keep private data, annotations and permission records outside Git.
 
 ## Fetch the benchmark and prepare it
 

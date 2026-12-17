@@ -1,0 +1,158 @@
+[
+  {
+    "recording": "2018-03-07.16-50-00.16-55-00.bus.G331",
+    "label": "object_transfer",
+    "split": "train",
+    "annotation_sha256": "a7ad936be7206e3f8173aed00bc43805b574fd7bc13906c4ab23c466183b79e2",
+    "event_frames": [
+      [
+        1269,
+        1339
+      ]
+    ],
+    "first_frame": 1214,
+    "skip_frames": 14,
+    "offset": 15059692,
+    "length": 2434778,
+    "file_size": 111367524,
+    "etag": "3f43861ec4512e27710fc49c98d46368-14",
+    "range_sha256": "da1c5cdafd12896a4b50755c5542eaffb1d4fa3359cf5656ecfb68d523b6f3fc"
+  },
+  {
+    "recording": "2018-03-11.11-30-01.11-35-01.school.G421",
+    "label": "set_down_object",
+    "split": "train",
+    "annotation_sha256": "b74d92deabf4f776436e7bb88b83ec369125b57d3c2ae909e2f41f3b2872e3e8",
+    "event_frames": [
+      [
+        1050,
+        1200
+      ]
+    ],
+    "first_frame": 1035,
+    "skip_frames": 15,
+    "offset": 12035194,
+    "length": 2763592,
+    "file_size": 105114888,
+    "etag": "41c73b42f31bb195ce8052aabf6aa78b-13",
+    "range_sha256": "54da1c9a5399059bf3a93e142613d82b66cccc0bfe8feb644c7a1ce708e5057d"
+  },
+  {
+    "recording": "2018-03-11.11-35-01.11-40-01.school.G421",
+    "label": "set_down_object",
+    "split": "train",
+    "annotation_sha256": "c50f0a50682ae76d610b7275850788a9ba634a0541329e39daa990ffa5b2031a",
+    "event_frames": [
+      [
+        1904,
+        2041
+      ]
+    ],
+    "first_frame": 1882,
+    "skip_frames": 22,
+    "offset": 21223886,
+    "length": 2724900,
+    "file_size": 102154944,
+    "etag": "302b524384661fa60702c1c2e0134647-13",
+    "range_sha256": "5cb3edf5d725996503457a5ff02c1ba5194cc97a0003755c8bbdd7b3e600c78b"
+  },
+  {
+    "recording": "2018-03-11.13-50-00.13-54-59.school.G330",
+    "label": "pick_up_object",
+    "split": "train",
+    "annotation_sha256": "96271af9eddfd966a430e446ef9fccb67dd01d41f7e6213495aa56d3b484ffb1",
+    "event_frames": [
+      [
+        2871,
+        2952
+      ]
+    ],
+    "first_frame": 2821,
+    "skip_frames": 1,
+    "offset": 44417448,
+    "length": 3315538,
+    "file_size": 153347872,
+    "etag": "1dd4e361ee0a9d9b3d75cbf99ba5db24-19",
+    "range_sha256": "ac42558c5d0781516da41cbdd33217dc08599584dc4c9a0f97105adadb76efbd"
+  },
+  {
+    "recording": "2018-03-12.10-00-01.10-05-01.school.G423",
+    "label": "object_transfer",
+    "split": "train",
+    "annotation_sha256": "7958cfca137a1ab55c5df131c65f16366838bccfaacbbe167ecff4d9366b2074",
+    "event_frames": [
+      [
+        2868,
+        2931
+      ]
+    ],
+    "first_frame": 2809,
+    "skip_frames": 49,
+    "offset": 22350610,
+    "length": 2212430,
+    "file_size": 74675494,
+    "etag": "23ced8666d60f03c66cfaf1a17ad6f61-9",
+    "range_sha256": "b681291769236d215c5f94bd212dc956843221a5a99c79d3acc711c181c06119"
+  },
+  {
+    "recording": "2018-03-13.17-05-00.17-10-00.school.G328",
+    "label": "set_down_object",
+    "split": "val",
+    "annotation_sha256": "2e162ea4b27f3ad951bd04e0a15f36bbc86106a711024c5ddf0502a53aab3d9b",
+    "event_frames": [
+      [
+        6930,
+        7068
+      ]
+    ],
+    "first_frame": 6909,
+    "skip_frames": 9,
+    "offset": 92421424,
+    "length": 2809328,
+    "file_size": 119317706,
+    "etag": "dea0c5b2a6690ea6abc856ba1bd63a91-15",
+    "range_sha256": "6daf36fe4fcd71d0c2a4083d5ec941de0ca00f305d3110e35e7778792c8c6d0d"
+  },
+  {
+    "recording": "2018-03-13.17-05-00.17-10-00.school.G421",
+    "label": "object_transfer",
+    "split": "val",
+    "annotation_sha256": "0566570f1e42690d6e1aa28bc2ea488fb1580c4e61ed1c2984f85969bc851791",
+    "event_frames": [
+      [
+        1714,
+        1812
+      ]
+    ],
+    "first_frame": 1673,
+    "skip_frames": 53,
+    "offset": 24127326,
+    "length": 3823978,
+    "file_size": 164973360,
+    "etag": "b14c8d66305eab373d16c701b2a673bd-20",
+    "range_sha256": "78f36424fea7cb12f1f5a4399f06d16bb724898a4d61dea83013f8a587fe3e10"
+  },
+  {
+    "recording": "2018-03-15.15-45-00.15-50-00.school.G638",
+    "label": "pick_up_object",
+    "split": "val",
+    "annotation_sha256": "6439d975fe73cdaa941ff62e2497c8c3a1f24da9b1173c3e0900fb6c5dd06487",
+    "event_frames": [
+      [
+        755,
+        815
+      ],
+      [
+        726,
+        816
+      ]
+    ],
+    "first_frame": 681,
+    "skip_frames": 21,
+    "offset": 14284974,
+    "length": 4836186,
+    "file_size": 206296692,
+    "etag": "7fe4c9223d7666c54c5631e3ceb262fd-25",
+    "range_sha256": "8884421f73be052e28f8935e9d9177e74a838b92f814fb306962ae7393307faf"
+  }
+]
