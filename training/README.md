@@ -2,6 +2,14 @@
 
 This directory provides a training path for **observable action labels**. It does not train a generic “good/bad person” or intent score. The checked-in YOLO11 model still detects people and objects; the training scripts add a separate clip-level R3D-18 temporal classifier.
 
+## What remains for [issue #1](https://github.com/GitMehdi-sys/Slavery/issues/1)
+
+A full training and validation pass succeeded on eight streamed MEVA clips. The dumping benchmark is still pending.
+
+1. Obtain written permission to train and evaluate on MIVIA-IWDD-500, including permitted storage and processing locations. An alternative source needs rights for both uses, videos with and without dumping, event start times, static/dynamic labels and a separate test split. Report alternative results under that dataset's own name.
+2. Choose a processing location allowed by the terms. Only the MEVA pilot supports in-memory streaming today. To keep benchmark footage off a personal computer, run the file-based workflow on an approved remote machine or implement streaming for the chosen source before fetching media.
+3. Audit every video and annotation pair. For MIVIA, use the 400 development videos for training and validation. Freeze the model and threshold before evaluating the 100 held-out videos. Report event precision, recall, F1, onset timing and false alarms using the official protocol.
+
 ## Stream a small public pilot
 
 From the repository root, use Python 3.12 with `training/requirements.txt` installed and FFmpeg 5.1 or newer on the path. Run a single training and validation pass with limited CPU threads on Linux.
