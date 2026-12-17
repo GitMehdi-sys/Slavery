@@ -3,12 +3,16 @@ import hashlib
 import hmac
 import io
 import json
+import time
+from unittest.mock import patch
 import numpy as np
 from PIL import Image
 from django.conf import settings
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from apps.detections.models import DetectionLog
+from services.agents import ConductEventOrchestrator
 from apps.alerts.models import AlertLog, AuditLog
 from apps.gamification.models import Achievement, UserAchievement
 from apps.identity.models import AnonymousIdentity
@@ -228,22 +232,20 @@ class GamifiedKarmaSystemTests(TestCase):
         )
         self.assertEqual(bad.status_code, 401)
 
-        # Valid HMAC -> 202 and executes pipeline
-        sig = hmac.new(
-            settings.NODE_HMAC_SECRET.encode('utf-8'),
-            raw_body,
-            hashlib.sha256,
-        ).hexdigest()
-        ok = self.client.post(
-            '/api/v1/nodes/events/batch/',
-            data=raw_body,
-            content_type='application/json',
-            HTTP_X_NODE_SIGNATURE=sig,
-        )
+        timestamp = str(int(time.time()))
+        path = '/api/v1/nodes/events/batch/'
+        message = b'\n'.join([timestamp.encode(), b'POST', path.encode(), raw_body])
+        sig = hmac.new(settings.NODE_HMAC_SECRET.encode(), message, hashlib.sha256).hexdigest()
+        # Exercise the same review stages in-process without requiring a broker.
+        with patch('tasks.celery_tasks.resolve_identity_and_score.delay', side_effect=ConductEventOrchestrator().run):
+            ok = self.client.post(
+                path, data=raw_body, content_type='application/json',
+                HTTP_X_NODE_SIGNATURE=sig, HTTP_X_NODE_TIMESTAMP=timestamp,
+            )
         self.assertEqual(ok.status_code, 202)
-        self.assertEqual(AnonymousIdentity.objects.count(), 1)
-        anon = AnonymousIdentity.objects.first()
-        self.assertEqual(anon.total_karma, 10)
+        self.assertEqual(DetectionLog.objects.get().review_status, 'pending')
+        self.assertEqual(AnonymousIdentity.objects.get().total_karma, 0)
+        self.assertFalse(KarmaTransaction.objects.exists())
 
     def test_superadmin_permissions_override_audit_and_public_privacy(self):
         user_token, _ = self._auth('cyber@example.com', 'StrongPassword123!')
