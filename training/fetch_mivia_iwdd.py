@@ -12,11 +12,29 @@ TRAINING_FOLDER = '1DgXQnvK3keGP9BKB-cqpixnKaNLl2746'
 PUBLIC_TEST_FOLDER = '1OnA3rHn5uKAMEuHsQc11oxueTT-TQQwJ'
 
 
-def download(entry, path, previous, cookies):
+def check_index(folder_id, targets, root, index):
+    """Compare a live listing to a separately saved Drive metadata snapshot."""
+    if index is None:
+        return {}
+    known = index.get(folder_id, {})
+    if len(known) != len(targets):
+        raise ValueError('Drive snapshot count differs from the listing')
+    sizes = {}
+    for path, entry in targets.items():
+        key = path.relative_to(root).as_posix()
+        file_id, size = known.get(key, (None, None))
+        if file_id != entry.id or not isinstance(size, int) or size <= 0:
+            raise ValueError(f'Unexpected Drive ID, path or size: {key}')
+        sizes[path] = size
+    return sizes
+
+
+def download(entry, path, previous, cookies, expected_bytes=None):
     if (
         previous
         and previous['id'] == entry.id
         and path.is_file()
+        and (expected_bytes is None or previous['bytes'] == expected_bytes)
         and previous['bytes'] == path.stat().st_size
         and previous['sha256'] == sha256_file(path)
     ):
@@ -45,7 +63,7 @@ def download(entry, path, previous, cookies):
     )
     if not result or not stage.is_file() or not stage.stat().st_size:
         raise ValueError('empty_download')
-    if expected is not None and stage.stat().st_size != expected:
+    if any(n is not None and stage.stat().st_size != n for n in (expected, expected_bytes)):
         raise ValueError('size_mismatch')
     if path.suffix.lower() == '.json':
         if not json.loads(stage.read_text(encoding='utf-8-sig'))['metadata']['video_id']:
@@ -57,7 +75,7 @@ def download(entry, path, previous, cookies):
     return record
 
 
-def fetch_folder(folder_id, root, workers, expected, permission_ref, cookies_file=None):
+def fetch_folder(folder_id, root, workers, expected, permission_ref, cookies_file=None, index=None):
     cookies = {'use_cookies': bool(cookies_file), 'cookies_file': cookies_file}
     inventory = root / f'.{folder_id}.json'
     previous = json.loads(inventory.read_text())['files'] if inventory.exists() else {}
@@ -84,6 +102,14 @@ def fetch_folder(folder_id, root, workers, expected, permission_ref, cookies_fil
             ):
                 raise ValueError(f'Unexpected or duplicate destination: {relative}')
             targets[path] = entry
+        folder_name = {TRAINING_FOLDER: 'TRAINING_SET', PUBLIC_TEST_FOLDER: 'VALIDATION_SET'}.get(folder_id)
+        if folder_name and any(p.parent.parent != root / folder_name for p in targets):
+            raise ValueError(f'Expected the official {folder_name} folder')
+        if {p.stem for p in targets if p.parent.name == 'videos'} != {
+            p.stem for p in targets if p.parent.name == 'labels'
+        }:
+            raise ValueError('Video and label filenames do not match')
+        sizes = check_index(folder_id, targets, root, index)
         if (
             len(targets) != expected * 2
             or sum(p.parent.name == 'videos' for p in targets) != expected
@@ -104,7 +130,7 @@ def fetch_folder(folder_id, root, workers, expected, permission_ref, cookies_fil
         jobs = {}
         for path, entry in targets.items():
             key = path.relative_to(root).as_posix()
-            jobs[pool.submit(download, entry, path, previous.get(key), cookies)] = key
+            jobs[pool.submit(download, entry, path, previous.get(key), cookies, sizes.get(path))] = key
         for job in as_completed(jobs):
             key = jobs[job]
             try:
@@ -127,6 +153,9 @@ def main():
     parser.add_argument(
         '--permission-ref', required=True, help='Reference to written terms stored outside Git.'
     )
+    parser.add_argument(
+        '--drive-index', type=Path, help='Private JSON snapshot of Drive IDs and byte counts.'
+    )
     parser.add_argument('--cookies-file', help='Optional private gdown cookies for authorized access.')
     parser.add_argument('--include-public-test', action='store_true')
     args = parser.parse_args()
@@ -134,9 +163,12 @@ def main():
         parser.error('Provide a grant reference and 1 to 12 workers.')
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=True)
-    fetch_folder(TRAINING_FOLDER, root, args.workers, 400, args.permission_ref, args.cookies_file)
+    index = json.loads(args.drive_index.read_text()) if args.drive_index else None
+    fetch_folder(TRAINING_FOLDER, root, args.workers, 400, args.permission_ref, args.cookies_file, index)
     if args.include_public_test:
-        fetch_folder(PUBLIC_TEST_FOLDER, root, args.workers, 100, args.permission_ref, args.cookies_file)
+        fetch_folder(
+            PUBLIC_TEST_FOLDER, root, args.workers, 100, args.permission_ref, args.cookies_file, index
+        )
 
 
 if __name__ == '__main__':

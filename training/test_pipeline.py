@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import cv2
 import fetch_mivia_iwdd as fetch
+import import_mivia_annotations as importer
 import numpy as np
 import prepare_dataset
 from evaluate_events import evaluation_threshold, first_alarm, summarize, windows
@@ -169,6 +170,60 @@ class DatasetTests(unittest.TestCase):
         stratify(copy, 17, 0.2)
         self.assertEqual(rows, copy)
         self.assertEqual([r['label'] for r in rows if r['split'] == 'val'].count(0), 1)
+
+    def test_official_public_set_is_only_used_as_test(self):
+        # Additional directories should never change which split gets evaluated.
+        (self.root / 'unrelated').mkdir()
+        with (
+            patch(
+                'sys.argv',
+                [
+                    'import',
+                    '--data-root',
+                    str(self.root),
+                    '--permission-ref',
+                    'generated',
+                    '--include-public-test',
+                ],
+            ),
+            patch.object(
+                importer,
+                'audit_folder',
+                side_effect=[
+                    [{'label': 'no_dumping', 'split': 'train'}],
+                    [{'label': 'no_dumping', 'split': 'test'}],
+                ],
+            ) as audit,
+            patch.object(importer, 'stratify') as split,
+        ):
+            importer.main()
+        self.assertEqual(audit.call_args_list[0].args[1:3], (self.folder, 'train'))
+        self.assertEqual(audit.call_args_list[1].args[1:3], (self.root / 'VALIDATION_SET', 'test'))
+        split.assert_called_once()
+        with (self.root / 'annotations.csv').open() as stream:
+            self.assertEqual([r['split'] for r in csv.DictReader(stream)], ['train', 'test'])
+
+    def test_drive_metadata_rejects_changed_ids_and_truncated_transfers(self):
+        path = self.labels / 'a.json'
+        entry = SimpleNamespace(id='expected')
+        key = path.relative_to(self.root).as_posix()
+        data = json.dumps(self.positive).encode()
+        index = {'source': {key: ['changed', len(data)]}}
+        with self.assertRaises(ValueError):
+            fetch.check_index('source', {path: entry}, self.root, index)
+        index['source'][key] = ['expected', len(data) + 1]
+        sizes = fetch.check_index('source', {path: entry}, self.root, index)
+
+        def truncated(output, **kwargs):
+            Path(output).write_bytes(data)
+            return output
+
+        with (
+            patch.object(fetch.gdown, 'download', side_effect=truncated),
+            self.assertRaisesRegex(ValueError, 'size_mismatch'),
+        ):
+            fetch.download(entry, path, None, {}, sizes[path])
+        self.assertFalse(path.exists())
 
     def test_fetch_does_not_trust_existing_or_partial_files(self):
         video = self.make_pair(self.positive, 30)

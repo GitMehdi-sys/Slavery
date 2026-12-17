@@ -125,19 +125,8 @@ def main():
         except ValueError as exc:
             errors.append({'reason': str(exc)})
     if args.include_public_test:
-        candidates = (
-            [
-                p
-                for p in root.iterdir()
-                if p.is_dir() and not p.name.startswith('.') and p.name != 'TRAINING_SET'
-            ]
-            if root.exists()
-            else []
-        )
-        if len(candidates) != 1:
-            errors.append({'reason': 'expected_one_public_test_folder'})
-        else:
-            rows.extend(audit_folder(root, candidates[0], 'test', args.permission_ref, 100, errors))
+        # The authors call this folder VALIDATION_SET on Drive, but publish it as the public test set.
+        rows.extend(audit_folder(root, root / 'VALIDATION_SET', 'test', args.permission_ref, 100, errors))
     audit = output.with_suffix('.audit.json')
     annotations_sha = None
     if not errors:
@@ -161,6 +150,8 @@ def main():
             'source_commit': source_revision(),
             'permission_ref': args.permission_ref,
             'split_unit': 'video (session IDs unavailable)',
+            'development_folder': 'TRAINING_SET',
+            'held_out_folder': 'VALIDATION_SET' if args.include_public_test else None,
         },
     )
     if errors:

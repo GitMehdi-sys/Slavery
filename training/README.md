@@ -8,7 +8,7 @@ The MIVIA-IWDD dataset is intended for the ignored local `training/data/raw/mivi
 
 The closest benchmark source is:
 
-- [MIVIA-IWDD-500](https://github.com/MiviaLab/IllegalWasteDumping) is a 500-video CCTV dumping benchmark with 400 training videos, a 100-video public test set, binary dump/no-dump labels, and static/dynamic subtypes. The [official 2027 contest rules](https://mivia.unisa.it/iwddcontest2027/) provide training videos by request and allow those samples for training/validation. The dataset README has not published a general-purpose license, and direct video downloads currently require organizer access. The fetch script is ready to use after access is granted; it does not bypass access controls.
+- [MIVIA-IWDD-500](https://github.com/MiviaLab/IllegalWasteDumping) is a 500-video CCTV dumping benchmark with 400 training videos, a 100-video public test set, binary dump/no-dump labels, and static/dynamic subtypes. The [official 2027 contest rules](https://mivia.unisa.it/iwddcontest2027/) provide training videos by request and allow those samples for training/validation. The official Drive folders list the videos, but the repository has no general-purpose dataset license. Obtain written terms for the intended use before downloading. The fetch script is ready to use after access is granted; it does not bypass access controls.
 
 Other possible sources for **general action research** are:
 
@@ -40,6 +40,10 @@ python training/import_mivia_annotations.py --permission-ref "$GRANT_REF" --incl
 python training/prepare_dataset.py --data-root "$root" --annotations "$root/annotations.csv" \
   --output "$manifest" --rejected training/data/cleaned/mivia_rejected.csv
 ```
+
+The [public test folder](https://drive.google.com/drive/folders/1OnA3rHn5uKAMEuHsQc11oxueTT-TQQwJ) is named `VALIDATION_SET` on Drive. Keep that name on disk. The importer always assigns it to `test`. Only `TRAINING_SET` contributes to the development split.
+
+For an independently recorded size check, add `--drive-index /private/drive-files.json` to the fetch command. The JSON maps each top-level Drive folder ID to a dictionary of relative paths such as `TRAINING_SET/videos/vid0001.mp4`. Each value is a pair `[file_id, size_in_bytes]` from Drive metadata. The fetcher checks all listed paths and IDs before transfer and compares byte counts even when the HTTP response lacks a length header.
 
 Stop on any failed command. A partial directory containing only labels cannot pass import.
 
