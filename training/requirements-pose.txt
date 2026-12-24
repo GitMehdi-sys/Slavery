@@ -1,0 +1,3 @@
+-r requirements-focus.txt
+ultralytics==8.4.245
+PyYAML>=6

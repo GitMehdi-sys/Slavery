@@ -63,6 +63,15 @@ class StreamTests(unittest.TestCase):
                     meva.fetch_range(self.row)
             self.response.iter_content.assert_not_called()
 
+    def test_retry_only_transport_failure(self):
+        with (
+            patch.object(meva.requests, 'get', side_effect=[meva.requests.Timeout(), self.response]) as get,
+            patch.object(meva.time, 'sleep'),
+        ):
+            self.assertEqual(meva.fetch_range(self.row), b'abc')
+            self.assertEqual(get.call_count, 2)
+            self.assertEqual(get.call_args_list[0], get.call_args_list[1])
+
     def test_detect_corrupt_or_partial_range(self):
         with patch.object(meva.requests, 'get', return_value=self.response):
             for data in [b'bad', b'ab', b'abcd']:

@@ -1,10 +1,11 @@
-"""Stream the indexed MEVA pilot from public S3 into memory. Attribution in README.md."""
+"""Stream indexed MEVA clips from public S3 into memory. Attribution in README.md."""
 
 import hashlib
 import json
 import re
 import struct
 import subprocess
+import time
 from pathlib import Path
 
 import numpy as np
@@ -15,12 +16,14 @@ BUCKET = 'https://mevadata-public-01.s3.amazonaws.com/drops-123-r13'
 WINDOW = 180  # Six seconds at 30 fps.
 
 
-def read_index():
-    rows = json.loads(INDEX.read_text())
+def read_index(path=INDEX):
+    rows = json.loads(path.read_text())
     days = {}
     for row in rows:
         tag = row['recording']
-        if not re.fullmatch(r'\d{4}-\d\d-\d\d(?:\.\d\d-\d\d-\d\d){2}\.(?:bus|school)\.G\d{3}', tag):
+        if not re.fullmatch(
+            r'\d{4}-\d\d-\d\d(?:\.\d\d-\d\d-\d\d){2}\.(?:admin|bus|hospital|school)\.G\d{3}', tag
+        ):
             raise ValueError('Invalid MEVA recording ID')
         split = row['split']
         if split not in ('train', 'val') or days.setdefault(tag[:10], split) != split:
@@ -28,19 +31,22 @@ def read_index():
     return rows
 
 
-def fetch_range(row):
+def download_range(row, session):
     tag = row['recording']
     start, length = row['offset'], row['length']
     end = start + length - 1
     if not (0 < length <= 16_000_000 and 0 <= start <= end < row['file_size']):
         raise ValueError(f'Invalid MEVA range for {tag}')
-    url = f'{BUCKET}/{tag[:10]}/{tag[11:13]}/{tag}.r13.avi'
+    hour = row.get('bucket_hour', tag[11:13])
+    if hour not in (tag[11:13], tag[20:22]):
+        raise ValueError('Unexpected MEVA hour')
+    url = f'{BUCKET}/{tag[:10]}/{hour}/{tag}.r13.avi'
     headers = {
         'Range': f'bytes={start}-{end}',
         'If-Match': f'"{row["etag"]}"',
         'Accept-Encoding': 'identity',
     }
-    with requests.get(url, headers=headers, stream=True, allow_redirects=False, timeout=(15, 60)) as response:
+    with session.get(url, headers=headers, stream=True, allow_redirects=False, timeout=(15, 60)) as response:
         expected = f'bytes {start}-{end}/{row["file_size"]}'
         if (
             response.status_code != 206
@@ -54,7 +60,23 @@ def fetch_range(row):
             if len(body) + len(chunk) > length:
                 raise ValueError(f'Oversized MEVA range for {tag}')
             body.extend(chunk)
-    if len(body) != length or hashlib.sha256(body).hexdigest() != row['range_sha256']:
+    if len(body) != length:
+        raise ValueError(f'Truncated MEVA range for {tag}')
+    return body
+
+
+def fetch_range(row, session=requests):
+    # Re-request only the failed range. A bad status, header or checksum stops the run.
+    for attempt in range(3):
+        try:
+            body = download_range(row, session)
+            break
+        except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
+            if attempt == 2:
+                raise
+            time.sleep(2**attempt)
+    if hashlib.sha256(body).hexdigest() != row['range_sha256']:
+        tag = row['recording']
         raise ValueError(f'MEVA range failed verification for {tag}')
     return body
 
@@ -76,9 +98,13 @@ def unpack_h264(body):
     return packets
 
 
-def read_frames(row, num_frames, size):
+def read_frames(row, num_frames, size, session=requests):
+    return decode_frames(row, fetch_range(row, session), num_frames, size)
+
+
+def decode_frames(row, body, num_frames, size):
     # The indexed range starts at a keyframe and includes extra frames for H.264 reordering.
-    packets = unpack_h264(fetch_range(row))
+    packets = unpack_h264(body)
     start = row['skip_frames']
     selected = '+'.join(f'eq(n,{start + i * WINDOW // num_frames})' for i in range(num_frames))
     filters = f"select='{selected}',scale={size}:{size}:flags=area"

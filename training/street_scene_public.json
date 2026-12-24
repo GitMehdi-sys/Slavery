@@ -1,0 +1,35 @@
+{
+  "source": "https://zenodo.org/records/10870472/files/StreetScene.zip?download=1",
+  "publisher": "Mitsubishi Electric Research Laboratories (MERL), 2023",
+  "citation": "Ramachandra and Jones, Street Scene, WACV 2020",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "record": "https://zenodo.org/records/10870472",
+  "changes": "Three six-second training excerpts indexed at 15 fps. No event labels assigned.",
+  "archive_size": 48975796813,
+  "windows": [
+    {
+      "sequence": "Train001",
+      "first_frame": 1,
+      "frames": 90,
+      "offset": 36531896898,
+      "length": 21230952,
+      "sha256": "d6dedbf4a158ac302183f419091d4a9aea010290b71b935168cdcfda697fd061"
+    },
+    {
+      "sequence": "Train015",
+      "first_frame": 1,
+      "frames": 90,
+      "offset": 41771457969,
+      "length": 18228277,
+      "sha256": "d7646adf9743e532a8e4b0cd861d3bd3a976269ae9901eba39d16cf1dec4fb42"
+    },
+    {
+      "sequence": "Train040",
+      "first_frame": 1,
+      "frames": 90,
+      "offset": 47830553848,
+      "length": 20155809,
+      "sha256": "cd7e4289816c425fe8b412b2fd8779798151004a71df4dec8d6b7761adb59e17"
+    }
+  ]
+}

@@ -46,7 +46,7 @@ Site configuration (places, camera zones, schedules, grace periods, and conduct 
 
 SuperAdmins can upload an image or video at `/admin/test-detection` to inspect the checked-in YOLO11 general person/object detector. Uploaded media is processed temporarily and is not saved as an event. This test does not classify conduct, assign ratings, or identify people. Tracking and site-specific conduct models are unavailable. See the [upload limits, Docker smoke test and temporal proposal contract](docs/CONDUCT_EVENT_PIPELINE.md#upload-preview-and-temporal-model-boundary).
 
-There is no authorized, labeled conduct video or trained temporal conduct model in this repository. See [training/README.md](training/README.md) for the collection schema and model work still needed. YOLO11 remains the people/object detector.
+The [offline experiments](training/README.md) use public MEVA footage to classify everyday actions, including picking up and setting down objects. Those actions alone cannot establish waste dumping. The upload preview still uses YOLO11 for object detection only. The separate dumping benchmark awaits authorized footage.
 
 ---
 
