@@ -6,6 +6,7 @@ import { detectionTestApi } from '@/lib/api';
 import type { UploadDetectionFrame, UploadDetectionResult } from '@/lib/api';
 
 const formatTime = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+const previewTypes = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm'];
 
 type Size = { width: number; height: number };
 
@@ -49,7 +50,14 @@ export default function DetectionUploadPage() {
       return;
     }
     const url = URL.createObjectURL(file);
-    setObjectUrl(url);
+    const resource = new URL(url);
+    if (resource.protocol !== 'blob:' || resource.origin !== window.location.origin) {
+      URL.revokeObjectURL(url);
+      setError('Could not create a local preview.');
+      return;
+    }
+    // Only use the opaque path of a browser-issued, same-origin blob.
+    setObjectUrl(`blob:${resource.pathname}`);
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
@@ -63,11 +71,14 @@ export default function DetectionUploadPage() {
   }, [result, videoTime]);
 
   const chooseFile = (next: File | null) => {
-    const tooLarge = next && next.size > 32 * 1024 * 1024;
-    setFile(tooLarge ? null : next);
+    let message = '';
+    if (next && !previewTypes.includes(next.type)) message = 'Choose a JPEG, PNG, WebP, MP4 or WebM file.';
+    else if (next && next.size > 32 * 1024 * 1024) message = 'Choose a file of 32 MiB or less.';
+    if (message || next !== file) setObjectUrl('');
+    setFile(message ? null : next);
     setVideoSize(null);
     setResult(null);
-    setError(tooLarge ? 'Choose a file of 32 MiB or less.' : '');
+    setError(message);
     setVideoTime(0);
   };
 
@@ -105,7 +116,7 @@ export default function DetectionUploadPage() {
         <label className="flex min-h-12 flex-1 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-slate-600 px-4 py-3 hover:border-cyan-500">
           <ImagePlus className="h-5 w-5 shrink-0 text-cyan-400" />
           <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{file?.name ?? 'JPEG, PNG, WebP, MP4 or WebM · 32 MiB max'}</span>
-          <input type="file" disabled={busy} accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" className="sr-only" onChange={(event) => chooseFile(event.target.files?.[0] ?? null)} />
+          <input type="file" disabled={busy} accept={previewTypes.join(',')} className="sr-only" onChange={(event) => chooseFile(event.target.files?.[0] ?? null)} />
         </label>
         <button type="submit" disabled={!file || busy} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-cyan-500 px-5 font-mono text-xs font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">
           {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
