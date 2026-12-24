@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import DetectionAppealQueueView, DetectionAppealResolutionView, DetectionAppealView, DetectionAuditHistoryView, DetectionLogViewSet, DetectionReviewQueueView, DetectionReviewView, IngestFrameView, IngestDetectionsView, UploadDetectionTestView
+from .views import DetectionAppealQueueView, DetectionAppealResolutionView, DetectionAppealView, DetectionAuditHistoryView, DetectionLogViewSet, DetectionReviewQueueView, DetectionReviewView, IngestFrameView, IngestDetectionsView
+from .upload import UploadDetectionTestView
 
 router = DefaultRouter()
 router.register(r'history', DetectionLogViewSet, basename='detection-history')

@@ -44,9 +44,9 @@ A place-based civic conduct and karma platform. YOLO11 detects people and object
 
 Site configuration (places, camera zones, schedules, grace periods, and conduct policies) is exposed at `/api/v1/policies/`. Punctuality uses attendance check-ins joined to schedules, never a frame. Edge detections are pending review and do not directly change karma. SuperAdmins use the Next.js `/admin/review` page to view signed private evidence, review findings, and resolve appeals. Review, appeal, and event audit endpoints are described in [docs/CONDUCT_EVENT_PIPELINE.md](docs/CONDUCT_EVENT_PIPELINE.md); endpoint access and HMAC setup are in [docs/API_ACCESS.md](docs/API_ACCESS.md).
 
-SuperAdmins can upload an image or video at `/admin/test-detection` to inspect the checked-in YOLO11 general person/object detector. Uploaded media is processed temporarily and is not saved as an event. This test does not classify conduct, assign ratings, or identify people. The site-specific conduct model is not available in this repository.
+SuperAdmins can upload an image or video at `/admin/test-detection` to inspect the checked-in YOLO11 general person/object detector. Uploaded media is processed temporarily and is not saved as an event. This test does not classify conduct, assign ratings, or identify people. Tracking and site-specific conduct models are unavailable. See the [upload limits, Docker smoke test and temporal proposal contract](docs/CONDUCT_EVENT_PIPELINE.md#upload-preview-and-temporal-model-boundary).
 
-There is no authorized, labeled conduct video or trained temporal conduct model in this repository. See [training/README.md](training/README.md) for the collection schema and model work still needed. YOLO11 remains the people/object detector.
+The [offline experiments](training/README.md) use public MEVA footage to classify everyday actions, including picking up and setting down objects. Those actions alone cannot establish waste dumping. The upload preview still uses YOLO11 for object detection only. The separate dumping benchmark awaits authorized footage.
 
 ---
 

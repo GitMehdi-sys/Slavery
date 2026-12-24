@@ -139,7 +139,11 @@ STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 # Media files (Recordings, local fallback snapshots)
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
-DATA_UPLOAD_MAX_MEMORY_SIZE = 34 * 1024 * 1024
+UPLOAD_DETECTOR_MODEL = Path(os.getenv('UPLOAD_DETECTOR_MODEL', BASE_DIR.parent / 'src/models/yolo11n.pt'))
+DETECTOR_FILE_BYTES = 32 * 1024 * 1024
+# Allow multipart headers and fields separately from the file limit.
+DETECTOR_REQUEST_BYTES = DETECTOR_FILE_BYTES + 2 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = DETECTOR_REQUEST_BYTES
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 

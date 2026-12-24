@@ -1,113 +1,162 @@
-#!/usr/bin/env python3
-"""Convert MIVIA-IWDD JSON onset labels into this project's clip manifest."""
+"""Audit MIVIA annotations against decoded media and create fixed-context samples."""
 
 import argparse
 import csv
 import json
+import math
 import random
+from collections import defaultdict
 from pathlib import Path
 
+from media_audit import (
+    inspect_video,
+    safe_path,
+    sha256_file,
+    source_revision,
+    write_json,
+)
 
-def load_rows(data_root: Path, folder_name: str, official_split: str, permission_ref: str):
-    folder = data_root / folder_name
-    labels_dir = folder / 'labels'
-    videos_dir = folder / 'videos'
-    label_files = sorted(labels_dir.glob('*.json'))
+WINDOW_SECONDS = 4.0
+
+
+def parse_annotation(data, actual_duration):
+    meta = data['metadata']
+    duration = float(meta['duration'])
+    if not math.isfinite(duration) or duration <= 0 or abs(duration - actual_duration) > 0.05:
+        raise ValueError('duration_mismatch')
+    value = str(data['label']).lower()
+    event = meta['event_type'].strip().lower()
+    onset = float(data['timestamp'])
+    if value == 'false' and event == 'normal' and onset == -1:
+        return 'no_dumping', None
+    if value != 'true' or event not in ('static dumping', 'dynamic dumping'):
+        raise ValueError('invalid_label_or_event_type')
+    if not 0 <= onset < min(duration, actual_duration):
+        raise ValueError('invalid_onset')
+    return event.replace(' ', '_'), onset
+
+
+def audit_folder(root, folder, split, permission_ref, expected, errors):
+    labels = sorted((folder / 'labels').glob('*.json'))
+    videos = {p.name: p for p in (folder / 'videos').glob('*') if p.is_file()}
+    if len(labels) != expected or len(videos) != expected:
+        errors.append(
+            {'folder': folder.name, 'expected_pairs': expected, 'labels': len(labels), 'videos': len(videos)}
+        )
+    used = set()
     rows = []
-    for label_file in label_files:
-        data = json.loads(label_file.read_text(encoding='utf-8'))
-        metadata = data.get('metadata') or {}
-        video_name = metadata.get('video_id') or f'{label_file.stem}.mp4'
-        duration = float(metadata.get('duration') or 0)
-        video_path = videos_dir / video_name
-        if duration <= 0 or not video_path.is_file():
-            print(f'Skipping incomplete item: {video_name}')
-            continue
-        if data.get('label') == 'true':
-            event_type = str(metadata.get('event_type', '')).strip().lower()
-            if event_type not in ('static dumping', 'dynamic dumping'):
-                print(f'Skipping positive clip with unknown event type: {video_name}')
-                continue
-            label = event_type.replace(' ', '_')
-            onset = float(data.get('timestamp', -1))
-            if onset < 0 or onset > duration:
-                print(f'Skipping positive clip with invalid onset: {video_name}')
-                continue
-            start, end = max(0.0, onset - 3.0), min(duration, onset + 10.0)
-        elif data.get('label') == 'false':
-            label = 'no_dumping'
-            start, end = 0.0, duration
-        else:
-            print(f'Skipping clip with invalid label: {video_name}')
-            continue
-        rows.append({
-            'video_path': str(video_path.relative_to(data_root)).replace('\\', '/'),
-            'start_seconds': f'{start:.3f}',
-            'end_seconds': f'{end:.3f}',
-            'label': label,
-            'session_id': f'{official_split}_{video_name}',
-            'split': official_split,
-            'permission_ref': permission_ref,
-        })
+    for path in labels:
+        try:
+            safe_path(root, path.relative_to(root).as_posix())
+            data = json.loads(path.read_text(encoding='utf-8-sig'))
+            meta = data['metadata']
+            name = meta['video_id']
+            if not isinstance(name, str) or Path(name).name != name or not name.lower().endswith('.mp4'):
+                raise ValueError('invalid_video_id')
+            video = safe_path(root, (folder / 'videos' / name).relative_to(root).as_posix())
+            if name in used:
+                raise ValueError('duplicate_annotation')
+            used.add(name)
+            if name not in videos:
+                raise ValueError('video_missing')
+            duration, _ = inspect_video(video)
+            label, onset = parse_annotation(data, duration)
+            # Give both classes the same context. Short sources use their entire duration.
+            length = min(duration, WINDOW_SECONDS)
+            center = duration / 2 if onset is None else onset
+            start = max(0, min(center - length / 2, duration - length))
+            rows.append(
+                {
+                    'video_path': video.relative_to(root).as_posix(),
+                    'session_id': f'{split}_{name}',
+                    'start_seconds': f'{start:.6f}',
+                    'end_seconds': f'{start + length:.6f}',
+                    'label': label,
+                    'onset_seconds': onset,
+                    'split': split,
+                    'permission_ref': permission_ref,
+                    'time_of_day': meta.get('time_of_day', 'unknown'),
+                    'lighting': meta.get('lighting', 'unknown'),
+                    'annotation_sha256': sha256_file(path),
+                    'video_sha256': sha256_file(video),
+                }
+            )
+        except (KeyError, AttributeError, TypeError, ValueError, OSError, OverflowError) as exc:
+            errors.append({'annotation': str(path.relative_to(root)), 'reason': str(exc)})
+    for name in sorted(videos.keys() - used):
+        errors.append({'video': f'{folder.name}/videos/{name}', 'reason': 'annotation_missing'})
     return rows
+
+
+def stratify(rows, seed, fraction):
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row['label']].append(row)
+    rng = random.Random(seed)
+    for label in sorted(groups):
+        group = groups[label]
+        if len(group) < 2:
+            raise ValueError(f'Insufficient development samples for {label}')
+        rng.shuffle(group)
+        for row in group[: max(1, round(len(group) * fraction))]:
+            row['split'] = 'val'
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root', type=Path, default=Path('training/data/raw/mivia_iwdd500'))
-    parser.add_argument('--output', type=Path, default=Path('training/data/raw/mivia_iwdd500/annotations.csv'))
+    parser.add_argument('--output', type=Path)
     parser.add_argument('--validation-fraction', type=float, default=0.15)
     parser.add_argument('--seed', type=int, default=17)
-    parser.add_argument('--permission-ref', required=True, help='Reference to the organizer access grant stored outside Git.')
-    parser.add_argument('--include-public-test', action='store_true', help='Include the separate official public test set as test rows.')
+    parser.add_argument(
+        '--permission-ref', required=True, help='Private organizer grant and terms reference.'
+    )
+    parser.add_argument('--include-public-test', action='store_true')
     args = parser.parse_args()
-    if not 0.05 <= args.validation_fraction <= 0.4:
-        raise SystemExit('--validation-fraction must be between 0.05 and 0.4.')
-
+    if not args.permission_ref.strip() or not 0.05 <= args.validation_fraction <= 0.4:
+        parser.error('Provide a grant reference and validation fraction between 0.05 and 0.4.')
     root = args.data_root.resolve()
-    dev_rows = load_rows(root, 'TRAINING_SET', 'train', args.permission_ref)
-    if not dev_rows:
-        raise SystemExit(f'No MIVIA training annotations found under {root / "TRAINING_SET"}. Run fetch_mivia_iwdd.py first.')
-    rng = random.Random(args.seed)
-    by_label = {}
-    for row in dev_rows:
-        by_label.setdefault(row['label'], []).append(row)
-    train_rows, val_rows = [], []
-    for label, label_rows in sorted(by_label.items()):
-        rng.shuffle(label_rows)
-        if len(label_rows) < 2:
-            raise SystemExit(f'Need at least two clips for class {label!r} to create train/validation splits.')
-        validation_count = max(1, round(len(label_rows) * args.validation_fraction))
-        for row in label_rows[:validation_count]:
-            row['split'] = 'val'
-            val_rows.append(row)
-        for row in label_rows[validation_count:]:
-            row['split'] = 'train'
-            train_rows.append(row)
-
-    rows = train_rows + val_rows
+    output = args.output or root / 'annotations.csv'
+    errors = []
+    rows = audit_folder(root, root / 'TRAINING_SET', 'train', args.permission_ref, 400, errors)
+    if not errors:
+        try:
+            stratify(rows, args.seed, args.validation_fraction)
+        except ValueError as exc:
+            errors.append({'reason': str(exc)})
     if args.include_public_test:
-        public_test_dirs = [path for path in root.iterdir() if path.is_dir() and path.name != 'TRAINING_SET']
-        if len(public_test_dirs) != 1:
-            raise SystemExit(f'Expected one public test folder beside TRAINING_SET, found {[p.name for p in public_test_dirs]}')
-        test_rows = load_rows(root, public_test_dirs[0].name, 'test', args.permission_ref)
-        if not test_rows:
-            raise SystemExit('Public test annotations are not present. Re-run fetch_mivia_iwdd.py --include-public-test.')
-        rows.extend(test_rows)
-
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    fields = ['video_path', 'start_seconds', 'end_seconds', 'label', 'session_id', 'split', 'permission_ref']
-    with args.output.open('w', newline='', encoding='utf-8') as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows(rows)
-    counts = {}
-    for row in rows:
-        key = (row['split'], row['label'])
-        counts[key] = counts.get(key, 0) + 1
-    for (split, label), count in sorted(counts.items()):
-        print(f'{split:5s} {label:16s} {count:4d}')
-    print(f'Wrote {len(rows)} rows to {args.output}')
+        # The authors call this folder VALIDATION_SET on Drive, but publish it as the public test set.
+        rows.extend(audit_folder(root, root / 'VALIDATION_SET', 'test', args.permission_ref, 100, errors))
+    audit = output.with_suffix('.audit.json')
+    annotations_sha = None
+    if not errors:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        pending = output.with_suffix('.csv.tmp')
+        with pending.open('w', newline='', encoding='utf-8') as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+        annotations_sha = sha256_file(pending)
+        pending.replace(output)
+    write_json(
+        audit,
+        {
+            'errors': errors,
+            'verified_pairs': len(rows),
+            'annotations_sha256': annotations_sha,
+            'seed': args.seed,
+            'validation_fraction': args.validation_fraction,
+            'window_seconds': WINDOW_SECONDS,
+            'source_commit': source_revision(),
+            'permission_ref': args.permission_ref,
+            'split_unit': 'video (session IDs unavailable)',
+            'development_folder': 'TRAINING_SET',
+            'held_out_folder': 'VALIDATION_SET' if args.include_public_test else None,
+        },
+    )
+    if errors:
+        raise SystemExit(f'Import failed. See {audit}. No new annotations published.')
+    print(f'Wrote {len(rows)} rows to {output}')
 
 
 if __name__ == '__main__':

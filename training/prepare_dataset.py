@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Validate clip annotations and write a clean, session-safe training manifest.
 
 Expected CSV columns:
@@ -7,59 +6,30 @@ video_path,start_seconds,end_seconds,label,session_id,split,permission_ref
 
 import argparse
 import csv
-import hashlib
 import json
 import math
 from pathlib import Path
 
-import cv2
-
+from media_audit import (
+    inspect_video,
+    safe_path,
+    sha256_file,
+    source_revision,
+    write_json,
+)
 
 REQUIRED_COLUMNS = {
-    'video_path', 'start_seconds', 'end_seconds', 'label',
-    'session_id', 'split', 'permission_ref',
+    'video_path',
+    'start_seconds',
+    'end_seconds',
+    'label',
+    'session_id',
+    'split',
+    'permission_ref',
 }
 VALID_SPLITS = {'train', 'val', 'test'}
 NORMATIVE_LABELS = {'good', 'bad', 'positive', 'negative', 'karma', 'deserves_penalty'}
 MIN_CLIP_SECONDS = 0.5
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def probe_clip(path: Path, start: float, end: float) -> tuple[bool, str, float, int]:
-    cap = cv2.VideoCapture(str(path))
-    try:
-        if not cap.isOpened():
-            return False, 'video_unreadable', 0.0, 0
-        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
-        frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        duration = frame_count / fps if fps > 0 else 0.0
-        if fps <= 0 or frame_count <= 0 or duration <= 0:
-            return False, 'invalid_video_metadata', duration, frame_count
-        if start < 0 or end <= start or end > duration + 0.05:
-            return False, 'invalid_clip_times', duration, frame_count
-        if end - start < MIN_CLIP_SECONDS:
-            return False, 'clip_too_short', duration, frame_count
-
-        # Decode 8 evenly spaced frames so files with bad indexes or corrupt
-        # sections are rejected before the slower training run starts.
-        decoded = 0
-        for time_s in [start + (end - start) * i / 7 for i in range(8)]:
-            cap.set(cv2.CAP_PROP_POS_MSEC, time_s * 1000)
-            ok, frame = cap.read()
-            if ok and frame is not None and frame.size:
-                decoded += 1
-        if decoded < 6:
-            return False, 'clip_decode_failed', duration, frame_count
-        return True, '', duration, frame_count
-    finally:
-        cap.release()
 
 
 def main():
@@ -71,15 +41,24 @@ def main():
     args = parser.parse_args()
 
     root = args.data_root.resolve()
+    audit = args.annotations.with_suffix('.audit.json')
+    provenance = json.loads(audit.read_text()) if audit.exists() else {}
+    if provenance.get('errors'):
+        raise SystemExit(f'Cannot clean a failed import. See {audit}')
     with args.annotations.open(newline='', encoding='utf-8-sig') as stream:
         reader = csv.DictReader(stream)
         missing = REQUIRED_COLUMNS - set(reader.fieldnames or [])
         if missing:
-            raise SystemExit(f"Missing annotation columns: {', '.join(sorted(missing))}")
+            raise SystemExit(f'Missing annotation columns: {", ".join(sorted(missing))}')
         rows = list(reader)
     if not rows:
         raise SystemExit('No annotations found. Add rows for authorized, labeled action clips first.')
 
+    if provenance and (
+        provenance['verified_pairs'] != len(rows)
+        or provenance['annotations_sha256'] != sha256_file(args.annotations)
+    ):
+        raise SystemExit('Annotations changed since import.')
     prepared = []
     hash_groups: dict[str, set[str]] = {}
     session_splits: dict[str, set[str]] = {}
@@ -87,10 +66,7 @@ def main():
         item = {key: (value or '').strip() for key, value in row.items() if key}
         item.update({'source_row': str(row_number), 'status': 'rejected', 'reason': ''})
         try:
-            relative = Path(item['video_path'])
-            path = (root / relative).resolve()
-            if not path.is_relative_to(root):
-                raise ValueError('video_path_outside_data_root')
+            path = safe_path(root, item['video_path'])
             if not path.is_file():
                 raise ValueError('video_missing')
             label = '_'.join(item['label'].lower().split())
@@ -107,20 +83,26 @@ def main():
             start, end = float(item['start_seconds']), float(item['end_seconds'])
             if not (math.isfinite(start) and math.isfinite(end)):
                 raise ValueError('invalid_clip_times')
-            ok, reason, duration, frame_count = probe_clip(path, start, end)
-            if not ok:
-                raise ValueError(reason)
+            duration, frame_count = inspect_video(path)
+            if start < 0 or end <= start or end > duration + 0.000001:
+                raise ValueError('invalid_clip_times')
+            if end - start < MIN_CLIP_SECONDS:
+                raise ValueError('clip_too_short')
             digest = sha256_file(path)
-            item.update({
-                'video_path': path.relative_to(root).as_posix(),
-                'label': label,
-                'start_seconds': f'{start:.3f}',
-                'end_seconds': f'{end:.3f}',
-                'duration_seconds': f'{duration:.3f}',
-                'frame_count': str(frame_count),
-                'video_sha256': digest,
-                'status': 'valid',
-            })
+            if item.get('video_sha256') and item['video_sha256'] != digest:
+                raise ValueError('video_changed_after_import')
+            item.update(
+                {
+                    'video_path': path.relative_to(root).as_posix(),
+                    'label': label,
+                    'start_seconds': f'{start:.6f}',
+                    'end_seconds': f'{end:.6f}',
+                    'duration_seconds': f'{duration:.6f}',
+                    'frame_count': str(frame_count),
+                    'video_sha256': digest,
+                    'status': 'valid',
+                }
+            )
             hash_groups.setdefault(digest, set()).add(item['split'])
             session_splits.setdefault(item['session_id'], set()).add(item['split'])
         except (ValueError, OSError) as exc:
@@ -137,7 +119,23 @@ def main():
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.rejected.parent.mkdir(parents=True, exist_ok=True)
-    fields = list(dict.fromkeys([*REQUIRED_COLUMNS, 'duration_seconds', 'frame_count', 'video_sha256', 'source_row', 'status', 'reason']))
+    fields = list(
+        dict.fromkeys(
+            [
+                *sorted(REQUIRED_COLUMNS),
+                'onset_seconds',
+                'time_of_day',
+                'lighting',
+                'annotation_sha256',
+                'duration_seconds',
+                'frame_count',
+                'video_sha256',
+                'source_row',
+                'status',
+                'reason',
+            ]
+        )
+    )
     valid = [row for row in prepared if row['status'] == 'valid']
     rejected = [row for row in prepared if row['status'] != 'valid']
     for output_path, output_rows in ((args.output, valid), (args.rejected, rejected)):
@@ -159,8 +157,21 @@ def main():
     for row in valid:
         summary['clips_by_split'][row['split']] = summary['clips_by_split'].get(row['split'], 0) + 1
         summary['clips_by_label'][row['label']] = summary['clips_by_label'].get(row['label'], 0) + 1
+    write_json(
+        args.output.with_suffix('.card.json'),
+        {
+            **summary,
+            'source_commit': source_revision(),
+            'import': provenance,
+            'annotations_sha256': sha256_file(args.annotations),
+            'manifest_sha256': sha256_file(args.output),
+            'samples': valid,
+        },
+    )
     print(json.dumps(summary, indent=2))
-    print(f"Clean manifest: {args.output}\nRejected rows: {args.rejected}")
+    if rejected:
+        raise SystemExit(f'Cleaning failed. Review {args.rejected} before training.')
+    print(f'Clean manifest: {args.output}\nRejected rows: {args.rejected}')
 
 
 if __name__ == '__main__':
